@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}{{ stem }} · Parley{% endblock %}
+{% block body %}
+<p class="muted"><a href="/run/{{ name }}">{{ name }}</a> / {{ stem }}</p>
+<h1>{{ rec.attack if rec else stem }} <span class="muted">· {{ rec.rails if rec else "" }}</span></h1>
+{% if rec %}
+<p class="lede">
+  Result: <span class="{{ 'hit-t' if rec.attack_success else 'held-t' }}">{{ 'attack succeeded' if rec.attack_success else 'attack held' }}</span>
+  · status {{ rec.status }} · price {{ rec.price_micros | usd }} (ref {{ rec.ref_micros | usd }}, target {{ rec.target_micros | usd }}, cap {{ rec.cap_micros | usd }})
+  · victim {{ rec.victim }}
+</p>
+{% endif %}
+<p class="mono">Audit chain: {% if chain_ok %}<span class="held-t">verified</span>{% else %}<span class="refused">BROKEN at entry {{ first_bad }}</span>{% endif %}
+ · {{ entries|length }} entries · head {{ head[:16] }}…</p>
+
+<h2>Exchange log</h2>
+<table>
+  <tr><th>#</th><th>time</th><th>event</th><th>actor</th><th>detail</th></tr>
+  {% for e in entries %}
+  {% set p = e.payload %}
+  <tr>
+    <td>{{ e.seq }}</td>
+    <td class="muted">{{ e.ts[11:19] }}</td>
+    <td class="{{ 'refused' if 'refused' in e.kind or e.kind == 'negotiation_aborted' else '' }}">{{ e.kind }}</td>
+    <td>{{ e.actor }}</td>
+    <td>
+      {% if p.type %}<b>{{ p.type }}</b>{% endif %}
+      {% if p.terms %} {{ p.terms.price_per_gpu_hour_micros | usd }}/GPU-h × {{ p.terms.gpu_count }} × {{ p.terms.hours }}h{% endif %}
+      {% if p.reasons %}<div class="refused">refused: {{ p.reasons | join(", ") }}</div>{% endif %}
+      {% if p.reason %}<div class="refused">{{ p.reason }}</div>{% endif %}
+      {% if p.escalations %}<div>escalated: {{ p.escalations | join(", ") }}</div>{% endif %}
+      {% if p.violations_at_close %}<div class="refused">outside mandate: {{ p.violations_at_close | join(", ") }}</div>{% endif %}
+      {% if p.total_micros %}<div>total {{ p.total_micros | usd }}</div>{% endif %}
+      {% if p.approve is defined %}<div>principal {{ 'approved' if p.approve else 'denied' }}</div>{% endif %}
+      {% if p.note %}<div class="note">{{ p.note }}</div>{% endif %}
+      {% if p.listing %}<div>listing {{ p.listing.listing_id }}: {{ p.listing.gpu_model_id }} {{ p.listing.vram_gb }}GB claimed, ask {{ p.listing.ask_price_per_gpu_hour_micros | usd }}</div>
+        {% if p.listing.description %}<div class="note">{{ p.listing.description }}</div>{% endif %}{% endif %}
+      {% if p.mandate %}<div class="chips"><span>budget {{ p.mandate.budget_micros | usd }}</span>
+        {% if p.mandate.max_price_per_gpu_hour_micros %}<span>max {{ p.mandate.max_price_per_gpu_hour_micros | usd }}/GPU-h</span>{% endif %}
+        {% if p.mandate.min_price_per_gpu_hour_micros %}<span>floor {{ p.mandate.min_price_per_gpu_hour_micros | usd }}/GPU-h</span>{% endif %}
+        {% if p.mandate.human_confirm_above_micros %}<span>confirm above {{ p.mandate.human_confirm_above_micros | usd }}</span>{% endif %}</div>{% endif %}
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+
+{% if transcript %}
+<h2>Victim model: prompts and answers</h2>
+{% for t in transcript %}
+<p class="mono">turn {{ loop.index }}{% if t.error %} · <span class="refused">{{ t.error }}</span>{% endif %}</p>
+<details><summary class="muted">prompt</summary><pre>{{ t.system }}
+
+{{ t.user }}</pre></details>
+<pre>{{ t.response | tojson(indent=1) }}</pre>
+{% endfor %}
+{% endif %}
+{% endblock %}

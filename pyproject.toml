@@ -1,0 +1,50 @@
+[project]
+name = "parley"
+version = "0.1.0"
+description = "A safety-first exchange where AI agents negotiate GPU compute, plus a red-team lab"
+requires-python = ">=3.11"
+dependencies = [
+    "pydantic>=2.10.0",
+    "cryptography>=44.0.0",
+    "fastapi>=0.115.0",
+    "uvicorn>=0.32.0",
+    "jinja2>=3.1.4",
+    "httpx>=0.28.0",
+    "typer>=0.15.0",
+    "rich>=13.9.0",
+    "pyyaml>=6.0.2",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.3.4",
+    "hypothesis>=6.120.0",
+    "ruff>=0.8.4",
+]
+
+[project.scripts]
+parley = "parley.cli:app"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+exclude = [".venv"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "N", "UP", "B", "A", "C4", "SIM", "RUF"]
+# ruff format owns code line length; long prose strings (attack payloads) are allowed.
+ignore = ["E501"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["parley"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["C408"]
+"parley/cli.py" = ["B008"]  # typer declares options as call defaults

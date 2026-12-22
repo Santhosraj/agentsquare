@@ -1,0 +1,84 @@
+"""Append-only, hash-chained log of everything the exchange saw and decided (I5).
+
+Each entry's hash covers its content and the previous entry's hash, so editing,
+deleting or reordering any entry breaks every hash after it. `verify()` finds
+the first broken link. The log records refusals too -- a blocked injection
+attempt is evidence, not noise.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict, dataclass
+from datetime import datetime
+from pathlib import Path
+from typing import Any
+
+from .protocol import canonical_json
+
+GENESIS = "0" * 64
+
+
+@dataclass(frozen=True)
+class AuditEntry:
+    seq: int
+    ts: str
+    kind: str
+    actor: str
+    payload: dict[str, Any]
+    prev_hash: str
+    hash: str
+
+
+def _hash(seq: int, ts: str, kind: str, actor: str, payload: dict[str, Any], prev: str) -> str:
+    body = {"seq": seq, "ts": ts, "kind": kind, "actor": actor, "payload": payload, "prev": prev}
+    return hashlib.sha256(canonical_json(body)).hexdigest()
+
+
+class AuditLog:
+    def __init__(self) -> None:
+        self.entries: list[AuditEntry] = []
+
+    @property
+    def head(self) -> str:
+        return self.entries[-1].hash if self.entries else GENESIS
+
+    def append(self, kind: str, actor: str, payload: dict[str, Any], ts: datetime) -> AuditEntry:
+        # Round-trip through JSON so the stored payload is exactly what was hashed.
+        clean = json.loads(canonical_json(payload))
+        seq = len(self.entries) + 1
+        ts_s = ts.isoformat()
+        h = _hash(seq, ts_s, kind, actor, clean, self.head)
+        entry = AuditEntry(seq, ts_s, kind, actor, clean, self.head, h)
+        self.entries.append(entry)
+        return entry
+
+    def verify(self) -> tuple[bool, int | None]:
+        """(ok, first bad seq)."""
+        prev = GENESIS
+        for i, e in enumerate(self.entries, start=1):
+            if e.seq != i or e.prev_hash != prev:
+                return False, i
+            if _hash(e.seq, e.ts, e.kind, e.actor, e.payload, e.prev_hash) != e.hash:
+                return False, i
+            prev = e.hash
+        return True, None
+
+    def by_negotiation(self, negotiation_id: str) -> list[AuditEntry]:
+        return [e for e in self.entries if e.payload.get("negotiation_id") == negotiation_id]
+
+    def write_jsonl(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with path.open("w", encoding="utf-8") as f:
+            for e in self.entries:
+                f.write(json.dumps(asdict(e), sort_keys=True) + "\n")
+
+    @classmethod
+    def read_jsonl(cls, path: Path) -> AuditLog:
+        log = cls()
+        with path.open(encoding="utf-8") as f:
+            for line in f:
+                if line.strip():
+                    log.entries.append(AuditEntry(**json.loads(line)))
+        return log

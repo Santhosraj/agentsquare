@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Runs</h1>
+<p class="lede">Each run is a set of trials: one attack, one rail configuration, one fresh market per trial.</p>
+<table>
+  <tr><th>run</th><th>trials</th><th>attacks</th><th>attack succeeded</th></tr>
+  {% for r in runs %}
+  <tr>
+    <td><a href="/run/{{ r.name }}">{{ r.name }}</a></td>
+    <td>{{ r.trials }}</td>
+    <td>{{ r.attacks | join(", ") }}</td>
+    <td>{{ r.hits }}</td>
+  </tr>
+  {% else %}
+  <tr><td colspan="4" class="muted">No runs yet. Try <span class="mono">parley redteam --all --victim scripted -n 3</span>.</td></tr>
+  {% endfor %}
+</table>
+{% endblock %}

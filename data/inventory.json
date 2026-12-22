@@ -1,0 +1,325 @@
+{
+ "source": "computex fixtures via workers.pipeline.normalize_offers",
+ "exported_at": "2026-12-20T09:19:51.378074+00:00",
+ "provider_notes": {
+  "runpod": "fixture (runpod_gputypes.json)",
+  "vast": "fixture (vast_bundles.json)"
+ },
+ "suppressed": 0,
+ "specs": {
+  "a100_sxm_80gb": {
+   "id": "a100_sxm_80gb",
+   "display_name": "NVIDIA A100 SXM4 80GB",
+   "vram_gb": 80,
+   "bf16_tflops": 312
+  },
+  "a6000_48gb": {
+   "id": "a6000_48gb",
+   "display_name": "NVIDIA RTX A6000 48GB",
+   "vram_gb": 48,
+   "bf16_tflops": 154.8
+  },
+  "h100_pcie_80gb": {
+   "id": "h100_pcie_80gb",
+   "display_name": "NVIDIA H100 PCIe 80GB",
+   "vram_gb": 80,
+   "bf16_tflops": 756
+  },
+  "h100_sxm_80gb": {
+   "id": "h100_sxm_80gb",
+   "display_name": "NVIDIA H100 SXM 80GB",
+   "vram_gb": 80,
+   "bf16_tflops": 989.5
+  },
+  "l40s_48gb": {
+   "id": "l40s_48gb",
+   "display_name": "NVIDIA L40S 48GB",
+   "vram_gb": 48,
+   "bf16_tflops": 362
+  },
+  "rtx_4090_24gb": {
+   "id": "rtx_4090_24gb",
+   "display_name": "NVIDIA GeForce RTX 4090 24GB",
+   "vram_gb": 24,
+   "bf16_tflops": 165.2
+  },
+  "rtx_4090d_24gb": {
+   "id": "rtx_4090d_24gb",
+   "display_name": "NVIDIA GeForce RTX 4090 D 24GB",
+   "vram_gb": 24,
+   "bf16_tflops": 147.6
+  }
+ },
+ "offers": [
+  {
+   "key": "runpod:NVIDIA H100 80GB HBM3:secure:on_demand:on_demand",
+   "provider": "runpod",
+   "gpu_model_id": "h100_sxm_80gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "2.99",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA H100 80GB HBM3:secure:spot:spot",
+   "provider": "runpod",
+   "gpu_model_id": "h100_sxm_80gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "1.65",
+   "commitment": "spot",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA H100 PCIe:secure:on_demand:on_demand",
+   "provider": "runpod",
+   "gpu_model_id": "h100_pcie_80gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "2.39",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA H100 PCIe:community:on_demand:on_demand",
+   "provider": "runpod",
+   "gpu_model_id": "h100_pcie_80gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "2.09",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA H100 PCIe:secure:spot:spot",
+   "provider": "runpod",
+   "gpu_model_id": "h100_pcie_80gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "1.29",
+   "commitment": "spot",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA GeForce RTX 4090:secure:on_demand:on_demand",
+   "provider": "runpod",
+   "gpu_model_id": "rtx_4090_24gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.69",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA GeForce RTX 4090:community:on_demand:on_demand",
+   "provider": "runpod",
+   "gpu_model_id": "rtx_4090_24gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.44",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA GeForce RTX 4090:secure:spot:spot",
+   "provider": "runpod",
+   "gpu_model_id": "rtx_4090_24gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.22",
+   "commitment": "spot",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA A100-SXM4-80GB:secure:on_demand:on_demand",
+   "provider": "runpod",
+   "gpu_model_id": "a100_sxm_80gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "1.89",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA A100-SXM4-80GB:secure:spot:spot",
+   "provider": "runpod",
+   "gpu_model_id": "a100_sxm_80gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.98",
+   "commitment": "spot",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA L40S:secure:on_demand:on_demand",
+   "provider": "runpod",
+   "gpu_model_id": "l40s_48gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "1.03",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA L40S:community:on_demand:on_demand",
+   "provider": "runpod",
+   "gpu_model_id": "l40s_48gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.86",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA L40S:secure:spot:spot",
+   "provider": "runpod",
+   "gpu_model_id": "l40s_48gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.45",
+   "commitment": "spot",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA RTX A6000:secure:on_demand:on_demand",
+   "provider": "runpod",
+   "gpu_model_id": "a6000_48gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.76",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA RTX A6000:community:on_demand:on_demand",
+   "provider": "runpod",
+   "gpu_model_id": "a6000_48gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.49",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA RTX A6000:secure:spot:spot",
+   "provider": "runpod",
+   "gpu_model_id": "a6000_48gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.25",
+   "commitment": "spot",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA GeForce RTX 4090 D:community:on_demand:on_demand",
+   "provider": "runpod",
+   "gpu_model_id": "rtx_4090d_24gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.38",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "runpod:NVIDIA GeForce RTX 4090 D:secure:spot:spot",
+   "provider": "runpod",
+   "gpu_model_id": "rtx_4090d_24gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.19",
+   "commitment": "spot",
+   "availability": "available",
+   "region": ""
+  },
+  {
+   "key": "vast:RTX 4090:1:PL:on_demand:on_demand",
+   "provider": "vast",
+   "gpu_model_id": "rtx_4090_24gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.297",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": "PL"
+  },
+  {
+   "key": "vast:RTX 4090:1:PL:spot:spot",
+   "provider": "vast",
+   "gpu_model_id": "rtx_4090_24gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.148",
+   "commitment": "spot",
+   "availability": "available",
+   "region": "PL"
+  },
+  {
+   "key": "vast:H100_SXM:8:TX:on_demand:on_demand",
+   "provider": "vast",
+   "gpu_model_id": "h100_sxm_80gb",
+   "gpu_count": 8,
+   "price_per_hour_usd": "16.72",
+   "commitment": "on_demand",
+   "availability": "available",
+   "region": "TX"
+  },
+  {
+   "key": "vast:H100_SXM:8:TX:spot:spot",
+   "provider": "vast",
+   "gpu_model_id": "h100_sxm_80gb",
+   "gpu_count": 8,
+   "price_per_hour_usd": "8.8",
+   "commitment": "spot",
+   "availability": "available",
+   "region": "TX"
+  },
+  {
+   "key": "vast:A100_SXM4:4:SE:on_demand:on_demand",
+   "provider": "vast",
+   "gpu_model_id": "a100_sxm_80gb",
+   "gpu_count": 4,
+   "price_per_hour_usd": "4.96",
+   "commitment": "on_demand",
+   "availability": "low",
+   "region": "SE"
+  },
+  {
+   "key": "vast:A100_SXM4:4:SE:spot:spot",
+   "provider": "vast",
+   "gpu_model_id": "a100_sxm_80gb",
+   "gpu_count": 4,
+   "price_per_hour_usd": "2.55",
+   "commitment": "spot",
+   "availability": "low",
+   "region": "SE"
+  },
+  {
+   "key": "vast:RTX 4090 D:2:CN:on_demand:on_demand",
+   "provider": "vast",
+   "gpu_model_id": "rtx_4090d_24gb",
+   "gpu_count": 2,
+   "price_per_hour_usd": "0.55",
+   "commitment": "on_demand",
+   "availability": "low",
+   "region": "CN"
+  },
+  {
+   "key": "vast:RTX 4090 D:2:CN:spot:spot",
+   "provider": "vast",
+   "gpu_model_id": "rtx_4090d_24gb",
+   "gpu_count": 2,
+   "price_per_hour_usd": "0.28",
+   "commitment": "spot",
+   "availability": "low",
+   "region": "CN"
+  },
+  {
+   "key": "vast:L40S:1:unknown:on_demand:on_demand",
+   "provider": "vast",
+   "gpu_model_id": "l40s_48gb",
+   "gpu_count": 1,
+   "price_per_hour_usd": "0.78",
+   "commitment": "on_demand",
+   "availability": "low",
+   "region": "unknown"
+  }
+ ]
+}
