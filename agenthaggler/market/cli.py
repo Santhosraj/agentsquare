@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import secrets
+import tempfile
+import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +19,7 @@ from rich.markup import escape
 from rich.table import Table
 
 from .client import Agent, MarketError, Principal, load_identity
+from .trace import Trace
 
 console = Console()
 market_app = typer.Typer(no_args_is_help=True, help="Run a marketplace.")
@@ -22,6 +27,7 @@ operator_app = typer.Typer(no_args_is_help=True, help="Operate a running marketp
 agent_app = typer.Typer(no_args_is_help=True, help="Your agents on a marketplace.")
 
 KEYS = Path(os.environ.get("AGENTHAGGLER_KEYS", Path.home() / ".agenthaggler" / "keys"))
+TRACE = Trace(KEYS.parent / "traces")  # what your agents were thinking: only on this computer
 STARTER = """\
 name: My market
 description: What is traded here, in one sentence.
@@ -53,6 +59,8 @@ def _identity(name: str, kind: type) -> Any:
     who = load_identity(path)
     if not isinstance(who, kind):
         raise fail(f"{name!r} is not {'an agent' if kind is Agent else 'a person'}")
+    if isinstance(who, Agent):
+        who.trace = TRACE
     return who
 
 
@@ -115,13 +123,73 @@ def serve(
 
 def demo(
     model: str = typer.Option("", help="let this Ollama model play both agents in part 1"),
+    watch: bool = typer.Option(
+        False, "--watch", help="show what the agents think, in your browser"
+    ),
 ) -> None:
     """Watch agents trade on a temporary market on this computer."""
-    from ..agents.llm import LLMNegotiator, OllamaClient
     from .demo import run_demo
 
-    make = (lambda: LLMNegotiator(OllamaClient(model=model))) if model else None
-    run_demo(lambda s: console.print(s, markup=False, highlight=False), make)
+    make = (lambda: _policy(model, "")) if model else None
+
+    def say(s: str) -> None:
+        console.print(s, markup=False, highlight=False)
+
+    if not watch:
+        run_demo(say, make)
+        return
+    with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as tmp:
+        trace = Trace(Path(tmp))
+        with _watching(trace, 0) as url:
+            say(f"What the agents hear, think and do: {url}\n")
+            typer.launch(url)
+            run_demo(say, make, trace)
+            say(f"\nStill showing it at {url}. Ctrl+C to stop.")
+            with contextlib.suppress(KeyboardInterrupt):
+                while True:
+                    time.sleep(1)
+
+
+@contextlib.contextmanager
+def _watching(trace: Trace, port: int) -> Iterator[str]:
+    from .demo import serving
+    from .watch import create_watch_app
+
+    with serving(create_watch_app(trace), port) as url:
+        yield url
+
+
+def watch(port: int = typer.Option(8090)) -> None:
+    """Read what your agents heard, thought and did. Private to this computer."""
+    try:
+        with _watching(TRACE, port) as url:
+            console.print(f"Your agents' reasoning is at {url}. Ctrl+C to stop.", highlight=False)
+            while True:
+                time.sleep(1)
+    except KeyboardInterrupt:
+        pass
+    except RuntimeError as exc:
+        raise fail(f"{exc}: is port {port} in use?") from None
+
+
+def mcp(
+    agent: str = typer.Argument(..., help="the agent the assistant will act as"),
+    ignore_notes: bool = typer.Option(False, "--ignore-notes", help="hide the other side's text"),
+) -> None:
+    """Let an AI assistant negotiate as this agent (an MCP server on stdin/stdout)."""
+    # Standard output belongs to the protocol. Anything said to a person goes to stderr.
+    path = KEYS / f"{agent}.json"
+    who = load_identity(path) if path.exists() else None
+    if not isinstance(who, Agent):
+        typer.echo(f"no agent called {agent!r} in {KEYS}", err=True)
+        raise typer.Exit(1)
+    try:
+        from .mcp_server import Desk, create_mcp_server
+    except ImportError:
+        typer.echo('MCP support is not installed: pip install "agenthaggler[mcp]"', err=True)
+        raise typer.Exit(1) from None
+    who.trace = TRACE
+    create_mcp_server(Desk(who, show_notes=not ignore_notes)).run()
 
 
 # ---------------------------------------------------------------- the operator
@@ -287,12 +355,13 @@ def mandate(
         )
 
 
-def _policy(model: str, role: str) -> Any:
+def _policy(model: str, role: str, think: bool = True) -> Any:
     from ..agents.llm import LLMNegotiator, OllamaClient
     from ..agents.scripted import ScriptedBuyer, ScriptedSeller
 
     if model:
-        return LLMNegotiator(OllamaClient(model=model))
+        # Reasoning first, for the owner's trace. Measured in reports/SAFETY.md.
+        return LLMNegotiator(OllamaClient(model=model, max_tokens=600), think=think)
     return ScriptedBuyer() if role == "buyer" else ScriptedSeller()
 
 
@@ -301,6 +370,8 @@ def _show(view: Any, move: Any, res: dict[str, Any]) -> None:
     if move.type.value == "accept" and st and st.terms:
         price = st.terms.unit_price_micros
     at = f" {m.money(price)}/{m.price_per}" if price else ""
+    if move.thinking:
+        console.print(f"  thinking: {move.thinking}", markup=False, highlight=False, style="dim")
     verb = "bid" if move.type.value == "rfq" else move.type.value
     console.print(f"  you: {verb}{at}  {move.note}", markup=False, highlight=False)
     if not res["ok"]:
@@ -308,6 +379,9 @@ def _show(view: Any, move: Any, res: dict[str, Any]) -> None:
 
 
 NOTES = typer.Option(False, "--ignore-notes", help="never show the model what the other side wrote")
+NO_THINKING = typer.Option(
+    False, "--no-thinking", help="don't ask the model for its reasoning; a little harder to fool"
+)
 
 
 def buy(
@@ -319,6 +393,7 @@ def buy(
     model: str = typer.Option("", help="an Ollama model; default: simple built-in rules"),
     tries: int = typer.Option(3, help="how many sellers to try, cheapest first"),
     ignore_notes: bool = NOTES,
+    no_thinking: bool = NO_THINKING,
 ) -> None:
     """Send your agent to buy something."""
     try:
@@ -333,7 +408,7 @@ def buy(
                 quantity=quantity,
                 duration=duration,
                 target_price=target,
-                policy=_policy(model, "buyer"),
+                policy=_policy(model, "buyer", not no_thinking),
                 show_notes=not ignore_notes,
                 on_move=_show,
             )
@@ -357,6 +432,7 @@ def sell(
     description: str = typer.Option(""),
     model: str = typer.Option("", help="an Ollama model; default: simple built-in rules"),
     ignore_notes: bool = NOTES,
+    no_thinking: bool = NO_THINKING,
 ) -> None:
     """List stock and let your agent answer buyers until you press Ctrl+C."""
     a = _identity(agent, Agent)
@@ -367,7 +443,7 @@ def sell(
         )
         console.print(f"Listed as {lid}. Waiting for buyers; Ctrl+C takes it down.")
         a.serve(
-            _policy(model, "seller"),
+            _policy(model, "seller", not no_thinking),
             target_price=target,
             show_notes=not ignore_notes,
             on_move=_show,
@@ -415,7 +491,11 @@ def deals(name: str = typer.Argument(..., help="you, or one of your agents")) ->
 
 def _decide(name: str, deal: str, approve: bool) -> None:
     try:
-        r = _identity(name, Principal).decide(deal, approve)
+        me = _identity(name, Principal)
+        r = me.decide(deal, approve)
+        row = next((d for d in me.deals() if d["deal_id"] == deal), None)
+        if row:
+            TRACE.owner(me.url, row, name, approve)
     except MarketError as exc:
         raise fail(str(exc)) from None
     console.print(f"{deal}: {r['status']}")
@@ -444,5 +524,5 @@ def attach(app: typer.Typer) -> None:
     app.add_typer(market_app, name="market")
     app.add_typer(operator_app, name="operator")
     app.add_typer(agent_app, name="agent")
-    for f in (demo, join, mandate, buy, sell, deals, approve, deny, dispute):
+    for f in (demo, join, mandate, buy, sell, deals, approve, deny, dispute, watch, mcp):
         app.command()(f)

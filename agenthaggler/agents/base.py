@@ -70,7 +70,8 @@ class Move:
     unit_price_micros: int | None = None
     quantity: int | None = None
     duration: int | None = None
-    note: str = ""
+    note: str = ""  # the other side reads this
+    thinking: str = ""  # for the owner only: it is never put in a message
 
 
 class AgentPolicy(Protocol):

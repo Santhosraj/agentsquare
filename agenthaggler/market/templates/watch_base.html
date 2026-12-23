@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% if live %}<meta http-equiv="refresh" content="3">{% endif %}
+<title>{% block title %}Your agents{% endblock %}</title>
+<style>
+{% include "_style.css" %}</style>
+</head>
+<body>
+<header><a class="brand" href="/">Your agents</a><span>private to this computer: neither the market nor the other side can see this</span></header>
+<main>{% block body %}{% endblock %}</main>
+</body>
+</html>

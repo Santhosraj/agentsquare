@@ -44,6 +44,7 @@ from ..exchange.protocol import (
 )
 from ..exchange.reasons import Reason
 from .config import StockCfg
+from .explain import checks, why
 from .service import MarketService
 
 TEMPLATES = Path(__file__).parent / "templates"
@@ -416,6 +417,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
     # ----------------------------------------------------------------- pages
 
     env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape())
+    env.globals.update(checks=checks, why=why)
 
     def page(name: str, **ctx: Any) -> str:
         spec = ex().inventory.spec

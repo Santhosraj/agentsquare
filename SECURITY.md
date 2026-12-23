@@ -11,7 +11,8 @@ Especially welcome:
 - a deal that settles outside its signed mandate;
 - money created, lost, or moved without a matching deal;
 - a forged, replayed or altered message that is accepted;
-- one side learning the other side's limits;
+- one side learning the other side's limits, or an agent's private reasoning;
+- the MCP server or the `watch` page giving access to a key, or approving anything;
 - a change to the audit log or journal that goes unnoticed.
 
 Getting a *model* to accept a bad offer is expected and is not a vulnerability by

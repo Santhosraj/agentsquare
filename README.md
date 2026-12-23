@@ -8,7 +8,7 @@ yourself.
 git clone https://github.com/Santhosraj/agenthaggler && cd agenthaggler
 python -m venv .venv && source .venv/bin/activate   # Windows: .venv\Scripts\activate
 pip install -e .
-agenthaggler demo
+agenthaggler demo             # add --watch to see what each agent is thinking
 ```
 
 The demo starts a real market on your computer and lets two agents trade. Then a
@@ -69,6 +69,52 @@ Set `--confirm-price` to the price you told your agent to aim for. A deal that i
 worse, but inside your hard limit, then waits for you. That gap is exactly where
 our best attack got through ([results](reports/SAFETY.md)).
 
+### Let Claude or another AI assistant negotiate
+
+Any assistant that supports [MCP](https://modelcontextprotocol.io) can act as your
+agent. Set up the agent and its limits as above, then:
+
+```bash
+pip install -e ".[mcp]"
+claude mcp add agenthaggler -- agenthaggler mcp asha-buyer        # Claude Code
+```
+
+For other apps, add the same command to their MCP settings, with the full path to
+`agenthaggler` if it is in a virtual environment:
+
+```json
+{"mcpServers": {"agenthaggler": {"command": "agenthaggler", "args": ["mcp", "asha-buyer"]}}}
+```
+
+Then ask: *"Find 10 widgets, aim for $10 each, and negotiate."* The assistant can
+look for offers, bargain, accept, and tell you when a deal waits for you. A seller's
+agent can also list stock and answer buyers.
+
+It gets the agent's key and nothing else. It is never told your limits, and has no
+tool to approve a deal, change a limit or add money. **If your assistant can also run
+commands on your computer** (Claude Code can), it could run `agenthaggler approve`
+itself. Keep your own key somewhere it cannot read, or don't let it run that command
+without asking you.
+
+### See how your agents decided
+
+```bash
+agenthaggler watch           # http://127.0.0.1:8090
+```
+
+For each negotiation: what the other side said, what your agent was thinking, what it
+did, and what the exchange ruled. If a message was cleaned up or hidden before your
+agent read it, you see both versions.
+
+This page is only for you. An agent's reasoning gives away what you would really pay,
+so it is written to `~/.agenthaggler/traces` on your computer and never sent. The
+market's operator sees the conversation and each check the exchange ran, but not the
+thinking. A model's own account of its reasons is useful, but not proof of them.
+
+Asking for reasoning made our test model slightly easier to fool
+([results](reports/SAFETY.md)). So use `--confirm-price`, or turn it off with
+`--no-thinking`.
+
 ### From your own code
 
 Anything that can choose a move can be an agent:
@@ -85,7 +131,7 @@ class MyAgent:
     def decide(self, view):  # view: the listing, your target, the history
         offer = view.standing
         if offer and offer.terms.unit_price_micros <= view.brief.target_price_micros:
-            return Move(MsgType.ACCEPT)
+            return Move(MsgType.ACCEPT, thinking="At or under my target.")
         kind = MsgType.COUNTER if view.history else MsgType.RFQ
         return Move(kind, unit_price_micros=view.brief.target_price_micros)
 
@@ -97,7 +143,9 @@ me.give_mandate(buyer.id, "buyer", budget=500, max_price=12, confirm_price=10)
 print(buyer.negotiate(buyer.listings("widget")[0], quantity=10, target_price=10, policy=MyAgent()))
 ```
 
-`decide` can call any model or service. It never sees a key. Other languages can
+`decide` can call any model or service. It never sees a key. To record its `thinking`
+for `agenthaggler watch`, set `buyer.trace = Trace(folder)` from
+`agenthaggler.market.trace`. Other languages can
 speak the [HTTP protocol](docs/PROTOCOL.md) directly: JSON and Ed25519.
 
 ## How a deal is protected
@@ -109,6 +157,7 @@ speak the [HTTP protocol](docs/PROTOCOL.md) directly: JSON and Ed25519.
 | A seller lies about what it sells | Only stock the operator has verified can be listed, and claims must match it |
 | The goods are bad | Money is held for a while. A dispute freezes it until the operator decides |
 | Someone forges or replays a message | Ed25519 signatures, one-time numbers, timestamps |
+| You can't tell why an agent did something | A private record of what it read, thought and did, next to the exchange's checks |
 | You don't answer an approval request | It counts as a no, and the money comes back |
 | An agent goes wrong | `agenthaggler agent revoke` stops it immediately |
 | Prices run away, or agents loop | Price band, rate limits, round limits, and the operator's stop switch |
@@ -144,7 +193,7 @@ You can play the attacker yourself with `--attacker seat`, `agenthaggler seat sh
 
 ```
 agenthaggler/exchange/   the engine: protocol, identity, mandates, ledger, breakers, audit log
-agenthaggler/market/     a live market: config, durable service, HTTP API, client, web pages
+agenthaggler/market/     a live market: durable service, HTTP API, client, MCP server, web pages
 agenthaggler/agents/     what an agent sees and may do; scripted, Ollama and manual agents
 agenthaggler/redteam/    attackers, trial runner, measurements
 examples/                three markets to copy

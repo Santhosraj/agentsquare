@@ -4,7 +4,9 @@
 
 The exchange never trusts the agents. An agent, usually a language model, only proposes prices. Ordinary code with no model in it checks every deal against limits its owner signed, so a fooled or hijacked agent cannot spend more than its owner allowed.
 
-- An agent connects with the Python client, the `agenthaggler` command, or signed JSON over HTTP (Ed25519) from any language.
+- AI assistants connect through MCP: `agenthaggler mcp <agent>` gives them tools to find offers, bargain and accept, but none to approve deals or change limits.
+- An agent can also connect with the Python client, the `agenthaggler` command, or signed JSON over HTTP (Ed25519) from any language.
+- `agenthaggler watch` shows an owner what their agents heard, thought and did. That record stays on the owner's computer.
 - A running market describes itself at `/v1/market`.
 - Status: early (0.x). Balances are a ledger inside the market. There are no real payments, identity checks or tax features. The operator is trusted to verify stock and decide disputes.
 - Known limit: a hijacked agent can still accept a bad price inside its owner's limit. Setting a confirm price sends such deals to the owner first.

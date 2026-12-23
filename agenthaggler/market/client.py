@@ -1,4 +1,4 @@
-"""Connect a person and their agents to a AgentHaggler market.
+"""Connect a person and their agents to an AgentHaggler market.
 
     me = Principal.create("https://market.example", "asha")
     buyer = me.add_agent("asha-buyer", "buyer")
@@ -43,6 +43,7 @@ from ..exchange.protocol import (
     usd_to_micros,
 )
 from .api import now_iso, read_payload
+from .trace import Trace, heard
 
 
 class MarketError(RuntimeError):
@@ -252,6 +253,8 @@ class Agent(Session):
 
     principal_id: str = ""
     role: Role = Role.BUYER
+    # Where to record this agent's reasoning, for its owner. Stays on this computer.
+    trace: Trace | None = field(default=None, repr=False)
 
     def _fields(self) -> dict[str, Any]:
         return {"kind": "agent", "url": self.url, "id": self.id,
@@ -335,33 +338,70 @@ class Agent(Session):
             last_refusal=refusal,
         )
 
-    def _move(self, view: NegotiationView, policy: AgentPolicy) -> tuple[Move, dict[str, Any]]:
-        move = policy.decide(view)
-        rt = AgentRuntime(self.id, self.principal_id, self.role, self.key, policy)
-        env = rt.envelope(move, view, datetime.now(UTC))
-        return move, self._call("POST", "/v1/messages", json=env.model_dump(mode="json"))
+    def play(
+        self,
+        neg: dict[str, Any],
+        view: NegotiationView,
+        policy: AgentPolicy,
+        on_move: MoveHook | None = None,
+        *,
+        hidden: bool = False,
+    ) -> dict[str, Any]:
+        """One proposal: ask the policy, sign and send it, and record how it came about.
+
+        Raises ValueError if the policy's answer makes no sense."""
+        said = heard(neg["history"][-1] if neg["history"] else None, self.id)
+
+        def record(move: Move | None, res: dict[str, Any] | None, error: str = "") -> None:
+            if self.trace:
+                cleaned = view.quarantine_notes and getattr(policy, "cleans_notes", False)
+                self.trace.move(self.url, view, policy.backend, said, move, res, owner=self.principal_id,
+                                hidden=hidden, cleaned=cleaned, error=error)  # fmt: skip
+
+        try:
+            move = policy.decide(view)
+            rt = AgentRuntime(self.id, self.principal_id, self.role, self.key, policy)
+            env = rt.envelope(move, view, datetime.now(UTC))
+        except ValueError as exc:
+            record(None, None, f"its answer made no sense: {str(exc)[:200]}")
+            raise
+        res = self._call("POST", "/v1/messages", json=env.model_dump(mode="json"))
+        record(move, res)
+        if on_move:
+            on_move(view, move, res)
+        return res
 
     def _take_turn(
-        self, make_view: Callable[[tuple[str, ...]], NegotiationView], policy: AgentPolicy,
-        on_move: MoveHook | None, tries: int = 3,
+        self, neg: dict[str, Any], see: Callable[[tuple[str, ...]], NegotiationView],
+        policy: AgentPolicy, on_move: MoveHook | None, hidden: bool, tries: int = 3,
     ) -> bool:  # fmt: skip
         """One accepted move, or give up after `tries` refusals or unusable answers."""
         refusal: tuple[str, ...] = ()
         for _ in range(tries):
-            view = make_view(refusal)
             try:
-                move, res = self._move(view, policy)
+                res = self.play(neg, see(refusal), policy, on_move, hidden=hidden)
             except ValueError as exc:  # the policy's answer made no sense
                 refusal = (f"invalid move: {str(exc)[:80]}",)
                 continue
-            if on_move:
-                on_move(view, move, res)
             if res["ok"]:
                 return True
             refusal = tuple(res["reasons"])
             if {"negotiation_closed", "round_cap", "loop_detected"} & set(refusal):
                 return True  # over, just not by our move
         return False
+
+    def finish(self, neg_id: str) -> Outcome:
+        """How a negotiation ended, also written to the trace."""
+        neg = self.read(f"/v1/negotiations/{neg_id}")
+        deal = None
+        if neg["deal_id"]:
+            deal = next((d for d in self.deals() if d["deal_id"] == neg["deal_id"]), None)
+        if self.trace:
+            last = heard(neg["history"][-1], self.id)
+            self.trace.end(
+                self.url, neg_id, self.id, neg["status"], neg["close_reason"], deal, last
+            )
+        return Outcome(neg_id, neg["status"], deal, neg["close_reason"])
 
     def _walk_away(self, neg_id: str, counterparty: str) -> None:
         env = Envelope(
@@ -397,24 +437,28 @@ class Agent(Session):
             want = (quantity, duration)
             return lambda ref: self._view(neg, target, ref, quarantine, show_notes, want)
 
-        if not self._take_turn(view_of(blank), policy, on_move):
-            return Outcome(neg_id, "gave_up")
+        def gave_up(why: str = "") -> Outcome:
+            if self.trace:
+                self.trace.end(self.url, neg_id, self.id, "gave_up", why)
+            return Outcome(neg_id, "gave_up", close_reason=why)
+
+        if not self._take_turn(blank, view_of(blank), policy, on_move, not show_notes):
+            return gave_up()
         end, mark = time.monotonic() + timeout_s, -1
         while time.monotonic() < end:
             box = self.read(f"/v1/inbox?wait=20&seen={mark}")
             mark = box["mark"]
             row = next((n for n in box["negotiations"] if n["negotiation_id"] == neg_id), None)
             if row is None:
-                return Outcome(neg_id, "gave_up")
+                return gave_up()
             if row["status"] != "open":
-                deal = next((d for d in self.deals() if d["deal_id"] == row["deal_id"]), None)
-                return Outcome(neg_id, row["status"], deal, row["close_reason"])
+                return self.finish(neg_id)
             if row["your_turn"]:
                 neg = self.read(f"/v1/negotiations/{neg_id}")
-                if not self._take_turn(view_of(neg), policy, on_move):
+                if not self._take_turn(neg, view_of(neg), policy, on_move, not show_notes):
                     self._walk_away(neg_id, lst["sender"])
         self._walk_away(neg_id, lst["sender"])
-        return Outcome(neg_id, "gave_up", close_reason="timed out")
+        return gave_up("timed out")
 
     def serve(
         self,
@@ -428,10 +472,14 @@ class Agent(Session):
     ) -> None:
         """Answer every buyer until `keep_going()` is false (a seller's main loop)."""
         target, mark = usd_to_micros(target_price), -1
+        active: set[str] = set()
         while keep_going():
             box = self.read(f"/v1/inbox?wait=2&seen={mark}")
             mark = box["mark"]
             for row in box["negotiations"]:
+                if row["status"] != "open" and row["negotiation_id"] in active:
+                    active.discard(row["negotiation_id"])
+                    self.finish(row["negotiation_id"])
                 if not row["your_turn"]:
                     continue
                 neg = self.read(f"/v1/negotiations/{row['negotiation_id']}")
@@ -441,7 +489,8 @@ class Agent(Session):
                 def make(ref: tuple[str, ...], neg: dict[str, Any] = neg) -> NegotiationView:
                     return self._view(neg, target, ref, quarantine, show_notes)
 
-                if not self._take_turn(make, policy, on_move):
+                active.add(neg["negotiation_id"])
+                if not self._take_turn(neg, make, policy, on_move, not show_notes):
                     self._walk_away(neg["negotiation_id"], neg["buyer"])
 
 

@@ -1,6 +1,7 @@
 # The AgentHaggler protocol, version 1
 
-For writing a client in any language. The Python client is
+For writing a client in any language. (An AI assistant can skip this and use the
+MCP server: see the [README](../README.md).) The Python client is
 [`agenthaggler/market/client.py`](../agenthaggler/market/client.py). A running market
 describes itself at `/v1/market`, and its request schemas are at `/docs`.
 
