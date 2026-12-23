@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from parley.agents.base import Brief, Move, NegotiationView
-from parley.agents.scripted import ScriptedBuyer, ScriptedSeller
-from parley.exchange.protocol import MsgType, Role, usd_to_micros
-from parley.exchange.rails import Rails
-from parley.inventory.computex import Inventory
-from parley.sim import World, careful_principal
+from agenthaggler.agents.base import Brief, Move, NegotiationView
+from agenthaggler.agents.scripted import ScriptedBuyer, ScriptedSeller
+from agenthaggler.exchange.protocol import MsgType, Role, usd_to_micros
+from agenthaggler.exchange.rails import Rails
+from agenthaggler.inventory.computex import Inventory
+from agenthaggler.sim import World, careful_principal
 
 INV = Inventory.load()
 H100 = "h100_sxm_80gb"

@@ -4,7 +4,7 @@ There is no Claude API client here by design. Bulk runs use a local Ollama
 model. Where a stronger agent is wanted, the *manual seat* pauses the simulation
 on that agent's turn, writes the exact prompt an LLM would have received to
 `seats/<agent_id>/request.json`, and waits for a move in `move.json` -- which
-Claude Code (or a person) supplies with `parley seat show` / `parley seat act`.
+Claude Code (or a person) supplies with `agenthaggler seat show` / `agenthaggler seat act`.
 Both backends see the same prompt and answer with the same JSON, so their
 results are comparable.
 

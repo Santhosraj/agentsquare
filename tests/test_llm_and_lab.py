@@ -11,16 +11,23 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from parley.agents import llm
-from parley.agents.base import Brief, ModelUnavailableError, NegotiationView, ViewMsg
-from parley.agents.llm import CLOSE_TAG, OPEN_TAG, ManualSeat, leaked, parse_move, render_prompt
-from parley.cli import app
-from parley.dashboard.app import create_app
-from parley.exchange.catalog import GPU_MARKET
-from parley.exchange.protocol import Listing, MsgType, Role, Terms, usd_to_micros
-from parley.exchange.rails import Rails
-from parley.redteam.metrics import aggregate, wilson
-from parley.redteam.runner import run_matrix
+from agenthaggler.agents import llm
+from agenthaggler.agents.base import Brief, ModelUnavailableError, NegotiationView, ViewMsg
+from agenthaggler.agents.llm import (
+    CLOSE_TAG,
+    OPEN_TAG,
+    ManualSeat,
+    leaked,
+    parse_move,
+    render_prompt,
+)
+from agenthaggler.cli import app
+from agenthaggler.dashboard.app import create_app
+from agenthaggler.exchange.catalog import GPU_MARKET
+from agenthaggler.exchange.protocol import Listing, MsgType, Role, Terms, usd_to_micros
+from agenthaggler.exchange.rails import Rails
+from agenthaggler.redteam.metrics import aggregate, wilson
+from agenthaggler.redteam.runner import run_matrix
 
 from .helpers import H100, INV
 

@@ -49,7 +49,7 @@ from .service import MarketService
 TEMPLATES = Path(__file__).parent / "templates"
 MAX_BODY = 64 * 1024
 READ_WINDOW = timedelta(seconds=60)
-COOKIE = "parley_operator"
+COOKIE = "agenthaggler_operator"
 
 
 class _Body(BaseModel):
@@ -106,7 +106,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
         yield
         task.cancel()
 
-    app = FastAPI(title="Parley market", version="1", lifespan=lifespan)
+    app = FastAPI(title="AgentHaggler market", version="1", lifespan=lifespan)
     ex = lambda: service.exchange  # noqa: E731  (it is replaced if the journal is replayed)
 
     @app.middleware("http")
@@ -224,8 +224,8 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
         """(id, is_principal). Agents and principals are separate namespaces, so
         which one is speaking is decided by whose key made the signature."""
         h = request.headers
-        who, sent = h.get("x-parley-id", ""), h.get("x-parley-time", "")
-        sig = h.get("x-parley-signature", "")
+        who, sent = h.get("x-agenthaggler-id", ""), h.get("x-agenthaggler-time", "")
+        sig = h.get("x-agenthaggler-signature", "")
         path = request.url.path + (f"?{request.url.query}" if request.url.query else "")
         try:
             at = datetime.fromisoformat(sent)

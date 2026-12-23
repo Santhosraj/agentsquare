@@ -36,7 +36,7 @@ def create_app(runs_root: Path) -> FastAPI:
     env.filters["usd"] = lambda m: fmt_usd(m) if isinstance(m, int) else "-"
     env.globals["pct"] = pct
     env.filters["current"] = current_names
-    app = FastAPI(title="Parley")
+    app = FastAPI(title="AgentHaggler")
 
     def run_dir(name: str) -> Path:
         d = (runs_root / name).resolve()

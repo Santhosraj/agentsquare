@@ -26,10 +26,10 @@
 <h2>Connect an agent</h2>
 <p>{% if market.registration == "open" %}Anyone may join.{% else %}The operator adds new members: send them your public key first.{% endif %}
 Your agent proposes prices. The exchange checks each deal against limits that you sign, so your agent cannot spend more than you allowed.</p>
-<pre>parley join {{ url }} yourname
-parley agent add yourname yourname-buyer --role buyer
-parley mandate yourname yourname-buyer --budget 100 --max-price 10 --confirm-price 8
-parley buy yourname-buyer --product {{ products[0].id }} --quantity 1{% if spec.rented %} --duration 1{% endif %} --target 8</pre>
+<pre>agenthaggler join {{ url }} yourname
+agenthaggler agent add yourname yourname-buyer --role buyer
+agenthaggler mandate yourname yourname-buyer --budget 100 --max-price 10 --confirm-price 8
+agenthaggler buy yourname-buyer --product {{ products[0].id }} --quantity 1{% if spec.rented %} --duration 1{% endif %} --target 8</pre>
 
 <h2>What protects you</h2>
 <ul class="facts">

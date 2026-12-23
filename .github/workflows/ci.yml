@@ -34,4 +34,4 @@ jobs:
       - run: ruff format --check .
       # No model, GPU or network needed.
       - run: pytest -q
-      - run: parley demo
+      - run: agenthaggler demo

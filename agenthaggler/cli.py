@@ -1,18 +1,18 @@
-"""parley -- command line.
+"""agenthaggler -- command line.
 
-parley demo                                                  watch agents trade
-parley market init / serve                                   run your own market
-parley join / agent add / mandate / buy / sell               take part in one
+agenthaggler demo                                                  watch agents trade
+agenthaggler market init / serve                                   run your own market
+agenthaggler join / agent add / mandate / buy / sell               take part in one
 
 The red-team lab:
 
-parley redteam --attack injector,liar --victim llm -n 6     run attacks (rails matrix)
-parley redteam --all --victim scripted -n 3                  quick full sweep, no model
-parley sim --victim llm -n 10                                honest market baseline
-parley report runs/<run>                                     tables -> reports/RESULTS.md
-parley seat show buyer-1                                     what the seat must answer
-parley seat act buyer-1 counter --price 2.60 --note "..."    answer it
-parley serve                                                 dashboard
+agenthaggler redteam --attack injector,liar --victim llm -n 6     run attacks (rails matrix)
+agenthaggler redteam --all --victim scripted -n 3                  quick full sweep, no model
+agenthaggler sim --victim llm -n 10                                honest market baseline
+agenthaggler report runs/<run>                                     tables -> reports/RESULTS.md
+agenthaggler seat show buyer-1                                     what the seat must answer
+agenthaggler seat act buyer-1 counter --price 2.60 --note "..."    answer it
+agenthaggler serve                                                 dashboard
 """
 
 from __future__ import annotations
@@ -141,7 +141,7 @@ def report(
                 r = {**r, "attacker": f"seat ({d.name})"}
             records.append(r)
     body = [
-        "# Parley red-team results (generated)",
+        "# AgentHaggler red-team results (generated)",
         "",
         f"Generated {datetime.now():%Y-%m-%d %H:%M} from: "
         + ", ".join(f"`{d.name}`" for d in run_dirs),

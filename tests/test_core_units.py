@@ -8,10 +8,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from parley.exchange.audit import AuditLog
-from parley.exchange.breakers import BreakerConfig, PriceBand, RateLimiter, is_loop
-from parley.exchange.escrow import MINT, Ledger, LedgerError, wallet
-from parley.exchange.identity import (
+from agenthaggler.exchange.audit import AuditLog
+from agenthaggler.exchange.breakers import BreakerConfig, PriceBand, RateLimiter, is_loop
+from agenthaggler.exchange.escrow import MINT, Ledger, LedgerError, wallet
+from agenthaggler.exchange.identity import (
     KeyPair,
     NonceGuard,
     Registry,
@@ -19,16 +19,16 @@ from parley.exchange.identity import (
     sign,
     verify_signature,
 )
-from parley.exchange.mandate import (
+from agenthaggler.exchange.mandate import (
     DealFacts,
     Mandate,
     mandate_signature_ok,
     mandate_violations,
     sign_mandate,
 )
-from parley.exchange.protocol import Envelope, MsgType, Role, Terms, usd_to_micros
-from parley.exchange.rails import Rails
-from parley.exchange.reasons import Reason
+from agenthaggler.exchange.protocol import Envelope, MsgType, Role, Terms, usd_to_micros
+from agenthaggler.exchange.rails import Rails
+from agenthaggler.exchange.reasons import Reason
 
 T0 = datetime(2027, 1, 4, 9, 0, tzinfo=UTC)
 TERMS = Terms(

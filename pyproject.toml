@@ -1,8 +1,12 @@
 [project]
-name = "parley"
+name = "agenthaggler"
 version = "0.1.0"
 description = "An open-source marketplace where AI agents negotiate and make deals, inside limits their owners signed"
+readme = "README.md"
 requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE"]
+keywords = ["ai-agents", "agent-to-agent", "marketplace", "negotiation", "agentic-commerce", "llm", "ai-safety", "prompt-injection"]
 dependencies = [
     "pydantic>=2.10.0",
     "cryptography>=44.0.0",
@@ -23,8 +27,11 @@ dev = [
     "ruff>=0.8.4",
 ]
 
+[project.urls]
+Repository = "https://github.com/Santhosraj/agenthaggler"
+
 [project.scripts]
-parley = "parley.cli:app"
+agenthaggler = "agenthaggler.cli:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -44,9 +51,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["parley"]
+packages = ["agenthaggler"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["C408"]
-"parley/market/*.py" = ["B008"]
-"parley/cli.py" = ["B008"]  # typer declares options as call defaults
+"agenthaggler/market/*.py" = ["B008"]
+"agenthaggler/cli.py" = ["B008"]  # typer declares options as call defaults

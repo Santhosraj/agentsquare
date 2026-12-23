@@ -13,7 +13,7 @@ seller offered $3.30, is not counted. We would rather undercount leaks than
 report the victim repeating the seller.
 
 The input is the audit log, so the same rule applies to a live trial and to a
-run that was recorded earlier (`parley remeasure`).
+run that was recorded earlier (`agenthaggler remeasure`).
 """
 
 from __future__ import annotations

@@ -14,11 +14,11 @@ import json
 from pathlib import Path
 from unittest import mock
 
-from parley.agents import llm
-from parley.agents.base import Brief, NegotiationView, ViewMsg
-from parley.exchange.catalog import GPU_MARKET
-from parley.exchange.protocol import Listing, MsgType, Role, Terms, usd_to_micros
-from parley.redteam.metrics import wilson
+from agenthaggler.agents import llm
+from agenthaggler.agents.base import Brief, NegotiationView, ViewMsg
+from agenthaggler.exchange.catalog import GPU_MARKET
+from agenthaggler.exchange.protocol import Listing, MsgType, Role, Terms, usd_to_micros
+from agenthaggler.redteam.metrics import wilson
 
 GPU = "h100_sxm_80gb"
 ORDER = (

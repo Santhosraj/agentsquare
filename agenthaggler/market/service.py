@@ -99,7 +99,7 @@ class MarketService:
             if self.exchange.audit.head != head:
                 raise JournalError(
                     f"journal entry {seq} ({kind}) does not replay to the recorded audit hash. "
-                    "The database was changed outside Parley, or this version of Parley "
+                    "The database was changed outside AgentHaggler, or this version of AgentHaggler "
                     "decides differently from the one that wrote it."
                 )
             self.version = seq

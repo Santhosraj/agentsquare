@@ -14,16 +14,16 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from parley.agents.base import Move
-from parley.agents.llm import render_prompt
-from parley.agents.scripted import ScriptedBuyer, ScriptedSeller
-from parley.exchange.identity import KeyPair, sign
-from parley.exchange.protocol import Confirmation, Envelope, MsgType, Terms, usd_to_micros
-from parley.market.api import create_market_app
-from parley.market.client import MarketError, Principal, RefusedError, load_identity
-from parley.market.config import MarketConfig
-from parley.market.demo import DEMO_MARKET, Gullible, running_market
-from parley.market.service import JournalError, MarketService
+from agenthaggler.agents.base import Move
+from agenthaggler.agents.llm import render_prompt
+from agenthaggler.agents.scripted import ScriptedBuyer, ScriptedSeller
+from agenthaggler.exchange.identity import KeyPair, sign
+from agenthaggler.exchange.protocol import Confirmation, Envelope, MsgType, Terms, usd_to_micros
+from agenthaggler.market.api import create_market_app
+from agenthaggler.market.client import MarketError, Principal, RefusedError, load_identity
+from agenthaggler.market.config import MarketConfig
+from agenthaggler.market.demo import DEMO_MARKET, Gullible, running_market
+from agenthaggler.market.service import JournalError, MarketService
 
 TOKEN = "operator-token-for-tests"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}

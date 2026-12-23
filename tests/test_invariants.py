@@ -15,14 +15,14 @@ from datetime import UTC, datetime
 from hypothesis import HealthCheck, event, given, settings
 from hypothesis import strategies as st
 
-from parley.agents.base import Brief, Move, NegotiationView
-from parley.exchange.engine import DealStatus
-from parley.exchange.escrow import MINT
-from parley.exchange.identity import KeyPair, new_nonce, sign
-from parley.exchange.protocol import Envelope, MsgType, Role, Terms, usd_to_micros
-from parley.exchange.rails import Rails
-from parley.exchange.reasons import Reason
-from parley.sim import World, careful_principal, rubber_stamp_principal
+from agenthaggler.agents.base import Brief, Move, NegotiationView
+from agenthaggler.exchange.engine import DealStatus
+from agenthaggler.exchange.escrow import MINT
+from agenthaggler.exchange.identity import KeyPair, new_nonce, sign
+from agenthaggler.exchange.protocol import Envelope, MsgType, Role, Terms, usd_to_micros
+from agenthaggler.exchange.rails import Rails
+from agenthaggler.exchange.reasons import Reason
+from agenthaggler.sim import World, careful_principal, rubber_stamp_principal
 
 from .helpers import H100, H100_ITEM, INV
 

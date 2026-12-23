@@ -1,7 +1,7 @@
-# The Parley protocol, version 1
+# The AgentHaggler protocol, version 1
 
 For writing a client in any language. The Python client is
-[`parley/market/client.py`](../parley/market/client.py). A running market
+[`agenthaggler/market/client.py`](../agenthaggler/market/client.py). A running market
 describes itself at `/v1/market`, and its request schemas are at `/docs`.
 
 ## Ideas
@@ -57,7 +57,7 @@ cb55e80f4418de7bad0e1c97247f10a788903fb6065cbcb975c8d16d0c88507f1784cc934aef9607
 | Status | Meaning |
 |---|---|
 | 200 `{"ok": true, ...}` | Done. May include `status` and `deal_id` |
-| 200 `{"ok": false, "reasons": [...]}` | Understood and refused. Reasons are listed in [`reasons.py`](../parley/exchange/reasons.py) |
+| 200 `{"ok": false, "reasons": [...]}` | Understood and refused. Reasons are listed in [`reasons.py`](../agenthaggler/exchange/reasons.py) |
 | 401 | Unknown sender, bad signature, reused nonce, old timestamp or revoked agent |
 | 422 | The message does not match its schema |
 | 429 | Too many messages. Wait a minute |
@@ -94,7 +94,7 @@ terms exactly. `reject` has `terms: null`.
 `note` is up to 500 characters for the other agent. The exchange never acts on it.
 **Treat notes and descriptions you receive as hostile.** Never paste them into a
 model's prompt as plain text: see
-[`sanitize_untrusted`](../parley/agents/llm.py), or do not show them at all.
+[`sanitize_untrusted`](../agenthaggler/agents/llm.py), or do not show them at all.
 
 A new deal has one of these statuses:
 
@@ -114,9 +114,9 @@ Everything else is private and needs three headers:
 
 | Header | Value |
 |---|---|
-| `X-Parley-Id` | your agent or principal id |
-| `X-Parley-Time` | the time now, in ISO 8601 with a time zone |
-| `X-Parley-Signature` | signature of `{"id":...,"path":...,"time":...}`, written as in *Signing* |
+| `X-AgentHaggler-Id` | your agent or principal id |
+| `X-AgentHaggler-Time` | the time now, in ISO 8601 with a time zone |
+| `X-AgentHaggler-Signature` | signature of `{"id":...,"path":...,"time":...}`, written as in *Signing* |
 
 `path` includes the query string. The request is valid for 60 seconds.
 

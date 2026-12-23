@@ -21,7 +21,7 @@ market_app = typer.Typer(no_args_is_help=True, help="Run a marketplace.")
 operator_app = typer.Typer(no_args_is_help=True, help="Operate a running marketplace.")
 agent_app = typer.Typer(no_args_is_help=True, help="Your agents on a marketplace.")
 
-KEYS = Path(os.environ.get("PARLEY_KEYS", Path.home() / ".parley" / "keys"))
+KEYS = Path(os.environ.get("AGENTHAGGLER_KEYS", Path.home() / ".agenthaggler" / "keys"))
 STARTER = """\
 name: My market
 description: What is traded here, in one sentence.
@@ -73,7 +73,7 @@ def init(folder: Path = typer.Argument(Path("."), help="where to create it")) ->
         f.write(secrets.token_urlsafe(32))
     console.print(f"Created {escape(str(cfg))}: describe what you trade there.")
     console.print(f"Created {escape(str(token_file))}: keep it private, it controls the market.")
-    console.print("Then run: parley market serve", highlight=False)
+    console.print("Then run: agenthaggler market serve", highlight=False)
 
 
 @market_app.command("serve")
@@ -92,17 +92,19 @@ def serve(
     from .config import MarketConfig
     from .service import JournalError, MarketService
 
-    token = os.environ.get("PARLEY_OPERATOR_TOKEN", "")
+    token = os.environ.get("AGENTHAGGLER_OPERATOR_TOKEN", "")
     if not token:
         if not token_file.exists():
-            raise fail(f"no {token_file}: run `parley market init`, or set PARLEY_OPERATOR_TOKEN")
+            raise fail(
+                f"no {token_file}: run `agenthaggler market init`, or set AGENTHAGGLER_OPERATOR_TOKEN"
+            )
         token = token_file.read_text().strip()
     try:
         cfg = MarketConfig.load(config)
         service = MarketService(db, cfg)
         web = create_market_app(service, token)
     except FileNotFoundError:
-        raise fail(f"no {config}: run `parley market init` first") from None
+        raise fail(f"no {config}: run `agenthaggler market init` first") from None
     except (ValidationError, yaml.YAMLError) as exc:
         raise fail(f"{config} is not valid:\n{exc}") from None
     except (JournalError, ValueError) as exc:
@@ -126,11 +128,11 @@ def demo(
 
 
 def _operate(url: str, path: str, body: dict[str, Any]) -> None:
-    token = os.environ.get("PARLEY_OPERATOR_TOKEN", "")
+    token = os.environ.get("AGENTHAGGLER_OPERATOR_TOKEN", "")
     if not token and Path("operator.token").exists():
         token = Path("operator.token").read_text().strip()
     if not token:
-        raise fail("set PARLEY_OPERATOR_TOKEN, or run this where operator.token is")
+        raise fail("set AGENTHAGGLER_OPERATOR_TOKEN, or run this where operator.token is")
     try:
         r = httpx.post(
             f"{url.rstrip('/')}/v1/operator/{path}",
@@ -148,7 +150,7 @@ def _operate(url: str, path: str, body: dict[str, Any]) -> None:
     console.print("Done.")
 
 
-Url = typer.Option("http://127.0.0.1:8088", envvar="PARLEY_URL", help="the market")
+Url = typer.Option("http://127.0.0.1:8088", envvar="AGENTHAGGLER_URL", help="the market")
 
 
 @operator_app.command("add")
@@ -212,7 +214,9 @@ def join(url: str, name: str) -> None:
         if me.market()["registration"] != "open":
             me.save(KEYS)
             console.print("This market admits members itself. Send its operator this command:")
-            console.print(f"  parley operator add {name} {me.key.public_hex}", highlight=False)
+            console.print(
+                f"  agenthaggler operator add {name} {me.key.public_hex}", highlight=False
+            )
             return
         me.join()
         path = me.save(KEYS)

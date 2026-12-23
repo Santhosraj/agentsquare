@@ -82,7 +82,7 @@ class World:
         inventory: Catalog,
         *,
         rails: Rails | None = None,
-        seed: str = "parley",
+        seed: str = "parley",  # the old name, kept so recorded runs reproduce
         breakers: BreakerConfig | None = None,
         cooloff: timedelta = timedelta(hours=1),
         principal_policy: PrincipalPolicy = careful_principal,

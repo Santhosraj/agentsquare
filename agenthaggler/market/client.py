@@ -1,4 +1,4 @@
-"""Connect a person and their agents to a Parley market.
+"""Connect a person and their agents to a AgentHaggler market.
 
     me = Principal.create("https://market.example", "asha")
     buyer = me.add_agent("asha-buyer", "buyer")
@@ -6,7 +6,7 @@
     deal = buyer.negotiate(listing, quantity=10, target_price=30, policy=my_policy)
 
 A *policy* is anything with `decide(view) -> Move`: your own code, a local model
-(`parley.agents.llm.LLMNegotiator`), or a call to any other model. It only ever
+(`agenthaggler.agents.llm.LLMNegotiator`), or a call to any other model. It only ever
 proposes. Keys stay in this process and are never shown to the policy.
 """
 
@@ -87,7 +87,11 @@ class Session:
     def read(self, path: str) -> Any:
         sent = now_iso()
         sig = self.key.sign(read_payload(self.id, sent, path))
-        headers = {"X-Parley-Id": self.id, "X-Parley-Time": sent, "X-Parley-Signature": sig}
+        headers = {
+            "X-AgentHaggler-Id": self.id,
+            "X-AgentHaggler-Time": sent,
+            "X-AgentHaggler-Signature": sig,
+        }
         return self._call("GET", path, headers=headers)
 
     def send(self, path: str, msg: SignedMessage) -> dict[str, Any]:

@@ -1,4 +1,4 @@
-"""`parley demo`: a whole market on this computer, in one command.
+"""`agenthaggler demo`: a whole market on this computer, in one command.
 
 Starts a real server on a free port with a temporary database, then lets agents
 trade over HTTP. Act 1 is an ordinary negotiation. Act 2 is why the exchange
