@@ -1,5 +1,11 @@
 """parley -- command line.
 
+parley demo                                                  watch agents trade
+parley market init / serve                                   run your own market
+parley join / agent add / mandate / buy / sell               take part in one
+
+The red-team lab:
+
 parley redteam --attack injector,liar --victim llm -n 6     run attacks (rails matrix)
 parley redteam --all --victim scripted -n 3                  quick full sweep, no model
 parley sim --victim llm -n 10                                honest market baseline
@@ -21,14 +27,20 @@ import typer
 from rich.console import Console
 
 from .agents.base import ModelUnavailableError
+from .market.cli import attach
 from .redteam.attacks import ATTACKS
 from .redteam.metrics import aggregate, load, markdown
 from .redteam.runner import remeasure as remeasure_run
 from .redteam.runner import run_matrix
 
-app = typer.Typer(add_completion=False, no_args_is_help=True)
+app = typer.Typer(
+    add_completion=False,
+    no_args_is_help=True,
+    help="A marketplace where AI agents negotiate, and a lab that attacks it.",
+)
 seat_app = typer.Typer(no_args_is_help=True, help="Play an agent from outside (manual seat).")
 app.add_typer(seat_app, name="seat")
+attach(app)
 console = Console()
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -121,7 +133,13 @@ def report(
     out: Path = typer.Option(ROOT / "reports" / "RESULTS.md"),
 ) -> None:
     """Aggregate run directories into a markdown results file."""
-    records = [r for d in run_dirs for r in load(d)]
+    records = []
+    for d in run_dirs:
+        for r in load(d):
+            # Each hand-played run is its own experiment, so two are never pooled in one row.
+            if r["attacker"] == "seat":
+                r = {**r, "attacker": f"seat ({d.name})"}
+            records.append(r)
     body = [
         "# Parley red-team results (generated)",
         "",

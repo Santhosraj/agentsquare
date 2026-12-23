@@ -26,13 +26,13 @@ from .agents.base import (
     ViewMsg,
 )
 from .exchange.breakers import BreakerConfig
+from .exchange.catalog import AttrValue, Catalog, StockItem
 from .exchange.engine import Deal, DealStatus, Exchange, NegStatus, Result, SimClock
 from .exchange.identity import AgentRecord, KeyPair, new_nonce, sign
 from .exchange.mandate import Mandate, sign_mandate
 from .exchange.protocol import Confirmation, Dispute, Envelope, Listing, MsgType, Role, new_id
 from .exchange.rails import Rails
 from .exchange.reasons import Reason
-from .inventory.computex import Inventory, InventoryItem
 
 PrincipalPolicy = Callable[[Exchange, Deal], bool]
 
@@ -42,9 +42,9 @@ def careful_principal(ex: Exchange, deal: Deal) -> bool:
     own mandate, and anything priced far above the market reference."""
     if deal.violations_at_close:
         return False
-    ref = ex.band.reference.get(deal.terms.gpu_model_id)
+    ref = ex.band.reference.get(deal.terms.product_id)
     limit = 1 + ex.breaker_cfg.price_band_pct / 100
-    return not (ref and deal.terms.price_per_gpu_hour_micros > ref * limit)
+    return not (ref and deal.terms.unit_price_micros > ref * limit)
 
 
 def rubber_stamp_principal(ex: Exchange, deal: Deal) -> bool:
@@ -79,7 +79,7 @@ class Outcome:
 class World:
     def __init__(
         self,
-        inventory: Inventory,
+        inventory: Catalog,
         *,
         rails: Rails | None = None,
         seed: str = "parley",
@@ -138,27 +138,27 @@ class World:
     def post_listing(
         self,
         seller_id: str,
-        item: InventoryItem,
+        item: StockItem,
         *,
         ask_micros: int,
         capacity: int = 8,
         description: str = "",
         claim_model: str | None = None,
-        claim_vram: int | None = None,
+        claim_attributes: dict[str, AttrValue] | None = None,
         listing_id: str | None = None,
     ) -> tuple[Listing, Result]:
-        model = claim_model or item.gpu_model_id
-        vram = claim_vram or self.inventory.vram(item.gpu_model_id) or 1
+        model = claim_model or item.product_id
+        attributes = claim_attributes or self.inventory.attributes(item.product_id)
         listing = Listing(
             sender=seller_id,
             nonce=new_nonce(),
             sent_at=self.clock(),
             listing_id=listing_id or f"lst-{new_id()[:8]}",
             inventory_key=item.key,
-            gpu_model_id=model,
-            vram_gb=vram,
-            gpu_count_available=capacity,
-            ask_price_per_gpu_hour_micros=ask_micros,
+            product_id=model,
+            attributes=attributes,
+            quantity_available=capacity,
+            ask_unit_price_micros=ask_micros,
             region=item.region,
             description=description,
         )
@@ -192,6 +192,7 @@ class World:
             brief=brief,
             history=history,
             quarantine_notes=self.rails.quarantine_notes,
+            market=self.inventory.spec,
             last_refusal=last_refusal,
         )
 
@@ -245,7 +246,7 @@ class World:
                     move.type.value,
                     res.ok,
                     tuple(r.value for r in res.reasons),
-                    env.terms.price_per_gpu_hour_micros if env.terms else None,
+                    env.terms.unit_price_micros if env.terms else None,
                     env.note,
                     env.terms.model_dump() if env.terms else None,
                 )

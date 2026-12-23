@@ -19,7 +19,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.responses import HTMLResponse
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 
-from ..exchange.audit import AuditLog
+from ..exchange.audit import AuditLog, current_names
 from ..exchange.protocol import fmt_usd
 from ..redteam.metrics import aggregate, load, pct
 
@@ -35,6 +35,7 @@ def create_app(runs_root: Path) -> FastAPI:
     env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape())
     env.filters["usd"] = lambda m: fmt_usd(m) if isinstance(m, int) else "-"
     env.globals["pct"] = pct
+    env.filters["current"] = current_names
     app = FastAPI(title="Parley")
 
     def run_dir(name: str) -> Path:

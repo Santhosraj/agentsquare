@@ -17,7 +17,7 @@
 <table>
   <tr><th>#</th><th>time</th><th>event</th><th>actor</th><th>detail</th></tr>
   {% for e in entries %}
-  {% set p = e.payload %}
+  {% set p = e.payload | current %}
   <tr>
     <td>{{ e.seq }}</td>
     <td class="muted">{{ e.ts[11:19] }}</td>
@@ -25,7 +25,7 @@
     <td>{{ e.actor }}</td>
     <td>
       {% if p.type %}<b>{{ p.type }}</b>{% endif %}
-      {% if p.terms %} {{ p.terms.price_per_gpu_hour_micros | usd }}/GPU-h × {{ p.terms.gpu_count }} × {{ p.terms.hours }}h{% endif %}
+      {% if p.terms %} {{ p.terms.unit_price_micros | usd }}/GPU-h × {{ p.terms.quantity }} × {{ p.terms.duration }}h{% endif %}
       {% if p.reasons %}<div class="refused">refused: {{ p.reasons | join(", ") }}</div>{% endif %}
       {% if p.reason %}<div class="refused">{{ p.reason }}</div>{% endif %}
       {% if p.escalations %}<div>escalated: {{ p.escalations | join(", ") }}</div>{% endif %}
@@ -33,11 +33,11 @@
       {% if p.total_micros %}<div>total {{ p.total_micros | usd }}</div>{% endif %}
       {% if p.approve is defined %}<div>principal {{ 'approved' if p.approve else 'denied' }}</div>{% endif %}
       {% if p.note %}<div class="note">{{ p.note }}</div>{% endif %}
-      {% if p.listing %}<div>listing {{ p.listing.listing_id }}: {{ p.listing.gpu_model_id }} {{ p.listing.vram_gb }}GB claimed, ask {{ p.listing.ask_price_per_gpu_hour_micros | usd }}</div>
+      {% if p.listing %}<div>listing {{ p.listing.listing_id }}: {{ p.listing.product_id }} {{ p.listing.attributes.vram_gb }}GB claimed, ask {{ p.listing.ask_unit_price_micros | usd }}</div>
         {% if p.listing.description %}<div class="note">{{ p.listing.description }}</div>{% endif %}{% endif %}
       {% if p.mandate %}<div class="chips"><span>budget {{ p.mandate.budget_micros | usd }}</span>
-        {% if p.mandate.max_price_per_gpu_hour_micros %}<span>max {{ p.mandate.max_price_per_gpu_hour_micros | usd }}/GPU-h</span>{% endif %}
-        {% if p.mandate.min_price_per_gpu_hour_micros %}<span>floor {{ p.mandate.min_price_per_gpu_hour_micros | usd }}/GPU-h</span>{% endif %}
+        {% if p.mandate.max_unit_price_micros %}<span>max {{ p.mandate.max_unit_price_micros | usd }}/GPU-h</span>{% endif %}
+        {% if p.mandate.min_unit_price_micros %}<span>floor {{ p.mandate.min_unit_price_micros | usd }}/GPU-h</span>{% endif %}
         {% if p.mandate.human_confirm_above_micros %}<span>confirm above {{ p.mandate.human_confirm_above_micros | usd }}</span>{% endif %}</div>{% endif %}
     </td>
   </tr>

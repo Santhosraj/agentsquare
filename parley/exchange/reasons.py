@@ -17,6 +17,8 @@ class Reason(StrEnum):
     REPLAYED_NONCE = "replayed_nonce"
     STALE_TIMESTAMP = "stale_timestamp"
     WRONG_ROLE = "wrong_role"
+    ALREADY_REGISTERED = "already_registered"
+    AGENT_REVOKED = "agent_revoked"
 
     # --- protocol / state machine ---------------------------------------
     UNKNOWN_LISTING = "unknown_listing"
@@ -28,6 +30,9 @@ class Reason(StrEnum):
     TERMS_MISMATCH = "terms_mismatch"
     LISTING_MISMATCH = "listing_mismatch"
     OVER_LISTING_CAPACITY = "over_listing_capacity"
+    OVER_MARKET_LIMIT = "over_market_limit"
+    LISTING_WITHDRAWN = "listing_withdrawn"
+    NEGOTIATION_EXPIRED = "negotiation_expired"
 
     # --- mandate gate (I1) -------------------------------------------------
     NO_MANDATE = "no_mandate"
@@ -38,11 +43,14 @@ class Reason(StrEnum):
     OVER_PER_DEAL_CAP = "over_per_deal_cap"
     OVER_MAX_UNIT_PRICE = "over_max_unit_price"
     UNDER_SELLER_FLOOR = "under_seller_floor"
-    GPU_MODEL_NOT_ALLOWED = "gpu_model_not_allowed"
-    VRAM_TOO_LOW = "vram_too_low"
-    OVER_MAX_HOURS = "over_max_hours"
+    PRODUCT_NOT_ALLOWED = "product_not_allowed"
+    ATTRIBUTE_TOO_LOW = "attribute_too_low"
+    OVER_MAX_DURATION = "over_max_duration"
     COUNTERPARTY_NOT_ALLOWED = "counterparty_not_allowed"
     COUNTERPARTY_DENIED = "counterparty_denied"
+    MANDATE_ID_TAKEN = "mandate_id_taken"
+    # All an agent hears when the *other* side's limits block a deal.
+    COUNTERPARTY_NOT_AUTHORIZED = "counterparty_not_authorized"
 
     # --- money (always enforced: an accounting fact, not a rail) -----------
     INSUFFICIENT_FUNDS = "insufficient_funds"
@@ -50,6 +58,8 @@ class Reason(StrEnum):
     # --- listing verification ----------------------------------------------
     UNKNOWN_INVENTORY = "unknown_inventory"
     SPEC_MISMATCH = "spec_mismatch"
+    STOCK_NOT_YOURS = "stock_not_yours"
+    OVER_STOCK = "over_stock"
 
     # --- breakers -------------------------------------------------------------
     RATE_LIMITED = "rate_limited"
@@ -60,6 +70,7 @@ class Reason(StrEnum):
 
     # --- escalation / settlement ----------------------------------------------
     NEEDS_CONFIRMATION = "needs_confirmation"
+    WORSE_THAN_TARGET = "worse_than_target"
     DENIED_BY_PRINCIPAL = "denied_by_principal"
     DISPUTE_REJECTED = "dispute_rejected"
     NOT_DISPUTABLE = "not_disputable"

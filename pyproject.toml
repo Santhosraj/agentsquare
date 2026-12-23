@@ -1,7 +1,7 @@
 [project]
 name = "parley"
 version = "0.1.0"
-description = "A safety-first exchange where AI agents negotiate GPU compute, plus a red-team lab"
+description = "An open-source marketplace where AI agents negotiate and make deals, inside limits their owners signed"
 requires-python = ">=3.11"
 dependencies = [
     "pydantic>=2.10.0",
@@ -13,6 +13,7 @@ dependencies = [
     "typer>=0.15.0",
     "rich>=13.9.0",
     "pyyaml>=6.0.2",
+    "python-multipart>=0.0.18",
 ]
 
 [project.optional-dependencies]
@@ -47,4 +48,5 @@ packages = ["parley"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["C408"]
+"parley/market/*.py" = ["B008"]
 "parley/cli.py" = ["B008"]  # typer declares options as call defaults

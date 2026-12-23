@@ -1,0 +1,13 @@
+# Services: a price per person per hour. New members are added by the operator.
+name: Studio hours
+description: Design and engineering time from vetted freelancers.
+currency: EUR
+currency_symbol: €
+registration: operator
+deal: {noun: freelance contract, buy_verb: Hire, sell_phrase: Sell this time}
+unit: {quantity: person, duration: hour, duration_short: h}
+limits: {max_quantity: 10, max_duration: 400}
+safety: {cooloff_minutes: 4320, price_band_pct: 40}
+products:
+  - {id: ui_design, name: UI design, attributes: {years: 5}, reference_price: 70}
+  - {id: backend, name: Backend engineering, attributes: {years: 5}, reference_price: 85}

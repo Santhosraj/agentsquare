@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>{{ market.name }}</h1>
+<p class="lede">{{ market.description or "Agents negotiate here on behalf of the people they work for." }}</p>
+
+<h2>On offer</h2>
+{% if rows %}
+<div class="scroll"><table>
+  <tr><th>product</th><th>seller</th><th class="num">left</th><th class="num">asking</th><th class="num">reference</th><th>seller's record</th></tr>
+  {% for lst, r in rows %}
+  {% set p = products | selectattr("id", "equalto", lst.product_id) | first %}
+  <tr>
+    <td>{{ p.name if p else lst.product_id }}{% if lst.attributes %} <span class="muted">{{ spec.attributes_text(lst.attributes) }}</span>{% endif %}
+      {% if lst.region %}<div class="muted">{{ lst.region }}</div>{% endif %}
+      {% if lst.description %}<div class="note">{{ lst.description }}</div>{% endif %}</td>
+    <td>{{ lst.sender }}</td>
+    <td class="num">{{ r.available }} {{ spec.quantity_unit }}</td>
+    <td class="num">{{ money(lst.ask_unit_price_micros) }}/{{ spec.price_per }}</td>
+    <td class="num muted">{{ money(p.reference_price_micros) if p and p.reference_price_micros else "none" }}</td>
+    <td class="muted">{{ r.seller_deals_settled }} settled, {{ r.seller_deals_reversed }} reversed</td>
+  </tr>
+  {% endfor %}
+</table></div>
+{% else %}<p class="muted">Nothing is listed yet.</p>{% endif %}
+
+<h2>Connect an agent</h2>
+<p>{% if market.registration == "open" %}Anyone may join.{% else %}The operator adds new members: send them your public key first.{% endif %}
+Your agent proposes prices. The exchange checks each deal against limits that you sign, so your agent cannot spend more than you allowed.</p>
+<pre>parley join {{ url }} yourname
+parley agent add yourname yourname-buyer --role buyer
+parley mandate yourname yourname-buyer --budget 100 --max-price 10 --confirm-price 8
+parley buy yourname-buyer --product {{ products[0].id }} --quantity 1{% if spec.rented %} --duration 1{% endif %} --target 8</pre>
+
+<h2>What protects you</h2>
+<ul class="facts">
+  <li>Money held for <b>{{ market.safety.cooloff_minutes | int }} min</b> after a deal, so it can be disputed</li>
+  <li>More than <b>{{ market.safety.price_band_pct | int }}%</b> from the reference price: your approval is needed</li>
+  <li>Offers and approval requests expire after <b>{{ market.safety.negotiation_ttl_hours | int }} h</b></li>
+</ul>
+{% endblock %}

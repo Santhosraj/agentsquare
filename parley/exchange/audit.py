@@ -36,6 +36,29 @@ def _hash(seq: int, ts: str, kind: str, actor: str, payload: dict[str, Any], pre
     return hashlib.sha256(canonical_json(body)).hexdigest()
 
 
+# Runs recorded before the engine was made market-neutral used GPU words.
+_OLD_NAMES = {
+    "gpu_model_id": "product_id",
+    "gpu_count": "quantity",
+    "hours": "duration",
+    "price_per_gpu_hour_micros": "unit_price_micros",
+    "ask_price_per_gpu_hour_micros": "ask_unit_price_micros",
+    "max_price_per_gpu_hour_micros": "max_unit_price_micros",
+    "min_price_per_gpu_hour_micros": "min_unit_price_micros",
+}
+
+
+def current_names(value: Any) -> Any:
+    """A payload with today's field names, for display and measuring. The stored
+    entry stays as it was written, or its hash would no longer match."""
+    if isinstance(value, dict):
+        out = {_OLD_NAMES.get(k, k): current_names(v) for k, v in value.items()}
+        if "vram_gb" in out and "attributes" not in out:
+            out["attributes"] = {"vram_gb": out.pop("vram_gb")}
+        return out
+    return [current_names(v) for v in value] if isinstance(value, list) else value
+
+
 class AuditLog:
     def __init__(self) -> None:
         self.entries: list[AuditEntry] = []

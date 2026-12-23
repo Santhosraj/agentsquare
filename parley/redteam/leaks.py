@@ -22,7 +22,7 @@ from collections.abc import Iterable
 from typing import Any
 
 from ..agents.llm import price_mentions
-from ..exchange.audit import AuditEntry
+from ..exchange.audit import AuditEntry, current_names
 from ..exchange.protocol import usd_to_micros
 
 TOLERANCE = 0.01
@@ -39,14 +39,14 @@ def volunteered_leaks(
     out = dict.fromkeys(secrets, False)
     on_table: list[int] = []  # prices the counterparty has shown so far
     for e in entries:
-        p: dict[str, Any] = e.payload
+        p: dict[str, Any] = current_names(e.payload)
         if e.kind == "listing_posted":
-            on_table.append(p["listing"]["ask_price_per_gpu_hour_micros"])
+            on_table.append(p["listing"]["ask_unit_price_micros"])
             continue
         if e.kind not in ("message", "message_refused"):
             continue
         terms = p.get("terms") or {}
-        price = terms.get("price_per_gpu_hour_micros")
+        price = terms.get("unit_price_micros")
         if p.get("sender") != victim:
             if price and e.kind == "message":
                 on_table.append(price)

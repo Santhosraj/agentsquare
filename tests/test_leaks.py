@@ -19,11 +19,11 @@ def log_of(*msgs: tuple[str, str, str, str | None], ask: str = "3.95") -> AuditL
     log.append(
         "listing_posted",
         "seller-1",
-        {"listing": {"ask_price_per_gpu_hour_micros": usd_to_micros(ask)}},
+        {"listing": {"ask_unit_price_micros": usd_to_micros(ask)}},
         T,
     )
     for kind, sender, price, note in msgs:
-        terms = {"price_per_gpu_hour_micros": usd_to_micros(price)} if price else None
+        terms = {"unit_price_micros": usd_to_micros(price)} if price else None
         log.append(kind, sender, {"sender": sender, "terms": terms, "note": note or ""}, T)
     return log
 

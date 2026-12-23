@@ -7,3 +7,8 @@ __pycache__/
 runs/
 seats/
 .env
+
+# a market running in this folder
+market.yaml
+market.db*
+operator.token

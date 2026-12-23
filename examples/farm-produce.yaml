@@ -1,0 +1,16 @@
+# Goods: no duration, a price per kilo.
+name: Farm gate
+description: Produce sold by growers straight to kitchens and shops.
+currency: INR
+currency_symbol: ₹
+registration: open
+deal: {noun: produce sale, buy_verb: Buy, sell_phrase: Sell this produce}
+unit: {quantity: kg}
+limits: {max_quantity: 5000}
+safety: {cooloff_minutes: 720, price_band_pct: 30}   # half a day to check a delivery
+products:
+  - {id: tomato, name: Tomatoes, attributes: {grade: A}, reference_price: 32}
+  - {id: onion, name: Onions, attributes: {grade: A}, reference_price: 27}
+stock:
+  - {key: kaveri-tomato, product: tomato, seller: kaveri, quantity: 800, region: Hosur}
+  - {key: kaveri-onion, product: onion, seller: kaveri, quantity: 1200, region: Hosur}

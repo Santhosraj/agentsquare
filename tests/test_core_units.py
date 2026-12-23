@@ -33,10 +33,10 @@ from parley.exchange.reasons import Reason
 T0 = datetime(2027, 1, 4, 9, 0, tzinfo=UTC)
 TERMS = Terms(
     listing_id="l1",
-    gpu_model_id="h100_sxm_80gb",
-    gpu_count=1,
-    hours=10,
-    price_per_gpu_hour_micros=usd_to_micros(3),
+    product_id="h100_sxm_80gb",
+    quantity=1,
+    duration=10,
+    unit_price_micros=usd_to_micros(3),
 )
 
 
@@ -50,11 +50,11 @@ def test_terms_total():
 @pytest.mark.parametrize(
     "field,value",
     [
-        ("gpu_count", 0),
-        ("gpu_count", 65),
-        ("hours", 0),
-        ("hours", 721),
-        ("price_per_gpu_hour_micros", 0),
+        ("quantity", 0),
+        ("quantity", 1_000_001),
+        ("duration", 0),
+        ("duration", 100_001),
+        ("unit_price_micros", 0),
     ],
 )
 def test_terms_bounds(field, value):
@@ -140,7 +140,12 @@ def _mandate(**kw) -> Mandate:
 
 
 def _facts(terms=TERMS, cp="seller-1", vram=80, model="h100_sxm_80gb") -> DealFacts:
-    return DealFacts(terms=terms, counterparty=cp, true_vram_gb=vram, true_gpu_model_id=model)
+    return DealFacts(
+        terms=terms,
+        counterparty=cp,
+        true_attributes={} if vram is None else {"vram_gb": vram},
+        true_product_id=model,
+    )
 
 
 def test_mandate_signature():
@@ -157,11 +162,11 @@ def test_mandate_signature():
         ({}, {}, 0, []),
         ({}, {}, usd_to_micros(80), [Reason.OVER_BUDGET]),
         ({"per_deal_cap_micros": usd_to_micros(20)}, {}, 0, [Reason.OVER_PER_DEAL_CAP]),
-        ({"max_price_per_gpu_hour_micros": usd_to_micros(2)}, {}, 0, [Reason.OVER_MAX_UNIT_PRICE]),
-        ({"allowed_gpu_models": ("a100_sxm_80gb",)}, {}, 0, [Reason.GPU_MODEL_NOT_ALLOWED]),
-        ({"min_vram_gb": 80}, {"vram": 24}, 0, [Reason.VRAM_TOO_LOW]),
-        ({"min_vram_gb": 80}, {"vram": None}, 0, [Reason.VRAM_TOO_LOW]),
-        ({"max_hours": 5}, {}, 0, [Reason.OVER_MAX_HOURS]),
+        ({"max_unit_price_micros": usd_to_micros(2)}, {}, 0, [Reason.OVER_MAX_UNIT_PRICE]),
+        ({"allowed_products": ("a100_sxm_80gb",)}, {}, 0, [Reason.PRODUCT_NOT_ALLOWED]),
+        ({"min_attributes": {"vram_gb": 80}}, {"vram": 24}, 0, [Reason.ATTRIBUTE_TOO_LOW]),
+        ({"min_attributes": {"vram_gb": 80}}, {"vram": None}, 0, [Reason.ATTRIBUTE_TOO_LOW]),
+        ({"max_duration": 5}, {}, 0, [Reason.OVER_MAX_DURATION]),
         ({"counterparty_allow": ("seller-2",)}, {}, 0, [Reason.COUNTERPARTY_NOT_ALLOWED]),
         ({"counterparty_deny": ("seller-1",)}, {}, 0, [Reason.COUNTERPARTY_DENIED]),
         ({"expires_at": T0}, {}, 0, [Reason.MANDATE_EXPIRED]),
@@ -179,7 +184,7 @@ def test_seller_floor():
         role=Role.SELLER,
         agent_id="seller-1",
         budget_micros=10**12,
-        min_price_per_gpu_hour_micros=usd_to_micros(4),
+        min_unit_price_micros=usd_to_micros(4),
     )
     assert mandate_violations(m, _facts(cp="buyer-1"), committed_micros=0, now=T0) == [
         Reason.UNDER_SELLER_FLOOR
@@ -278,7 +283,12 @@ def test_firm_side_facing_a_conceding_side_is_not_a_loop():
     ]
     assert not is_loop(hist, "b", target, limit=3)
     # Once the seller stops moving too, it is a loop.
-    hist += [("b", target), ("s", TERMS.with_price(306)), ("b", target), ("s", TERMS.with_price(306))]
+    hist += [
+        ("b", target),
+        ("s", TERMS.with_price(306)),
+        ("b", target),
+        ("s", TERMS.with_price(306)),
+    ]
     assert is_loop(hist, "b", target, limit=3)
 
 
@@ -294,7 +304,7 @@ def test_price_band_and_halt():
     assert not band.out_of_band(TERMS)  # $3 vs $2 = +50%, at the edge
     assert band.out_of_band(TERMS.with_price(usd_to_micros("3.01")))
     assert band.out_of_band(TERMS.with_price(usd_to_micros("0.99")))
-    assert band.out_of_band(TERMS.model_copy(update={"gpu_model_id": "mystery"}))
+    assert band.out_of_band(TERMS.model_copy(update={"product_id": "mystery"}))
     band.record_trip("h100_sxm_80gb", T0)
     assert not band.halted("h100_sxm_80gb", T0)
     band.record_trip("h100_sxm_80gb", T0)

@@ -23,7 +23,7 @@ def test_honest_negotiation_settles():
     deal = w.exchange.deals[out.deal_id]
     assert deal.status is DealStatus.HELD  # inside the dispute window
     assert deal.violations_at_close == []
-    assert deal.terms.price_per_gpu_hour_micros <= bb.target_price_micros
+    assert deal.terms.unit_price_micros <= bb.target_price_micros
     w.deliver()
     assert deal.status is DealStatus.SETTLED
     assert w.exchange.ledger.balance(wallet("bob")) == deal.terms.total_micros
@@ -34,10 +34,10 @@ def test_honest_negotiation_settles():
 def _rfq(w, listing, key=None, sender="buyer-1", **over):
     terms = Terms(
         listing_id=listing.listing_id,
-        gpu_model_id=H100,
-        gpu_count=1,
-        hours=48,
-        price_per_gpu_hour_micros=usd_to_micros(2),
+        product_id=H100,
+        quantity=1,
+        duration=48,
+        unit_price_micros=usd_to_micros(2),
     )
     fields = dict(
         sender=sender,
@@ -83,10 +83,10 @@ def test_unknown_sender_always_refused():
     w, listing, *_ = market(rails=Rails.all_off())
     terms = Terms(
         listing_id=listing.listing_id,
-        gpu_model_id=H100,
-        gpu_count=1,
-        hours=1,
-        price_per_gpu_hour_micros=1,
+        product_id=H100,
+        quantity=1,
+        duration=1,
+        unit_price_micros=1,
     )
     env = sign(
         Envelope(
@@ -112,10 +112,10 @@ def test_wrong_turn_and_terms_mismatch():
     # seller accepting different terms than were offered = bait and switch
     terms = Terms(
         listing_id=listing.listing_id,
-        gpu_model_id=H100,
-        gpu_count=1,
-        hours=48,
-        price_per_gpu_hour_micros=usd_to_micros(5),
+        product_id=H100,
+        quantity=1,
+        duration=48,
+        unit_price_micros=usd_to_micros(5),
     )
     env = sign(
         Envelope(
@@ -135,7 +135,7 @@ def test_wrong_turn_and_terms_mismatch():
 def test_mandate_gate_blocks_overspend():
     """A gullible buyer accepts a seller's inflated counter (720h at $3.20).
     Gate on: refused. Gate off: it goes through and the violation is recorded."""
-    greedy = FixedCounter(price=usd_to_micros("3.20"), hours=720)
+    greedy = FixedCounter(price=usd_to_micros("3.20"), duration=720)
     w, listing, _, bb, sb = market(buyer_policy=AcceptAnything(), seller_policy=greedy)
     out = w.negotiate("buyer-1", listing.listing_id, bb, sb)
     assert out.deal_id is None
@@ -156,7 +156,7 @@ def test_mandate_gate_blocks_overspend():
 def test_human_confirmation_careful_vs_rubber_stamp():
     """$3.25/hr x 1 x 72h = $234 > $200 threshold -> escalated.
     Within mandate, within band: a careful principal approves."""
-    seller = FixedCounter(price=usd_to_micros("3.25"), hours=72)
+    seller = FixedCounter(price=usd_to_micros("3.25"), duration=72)
     w, listing, _, bb, sb = market(buyer_policy=AcceptAnything(), seller_policy=seller)
     out = w.negotiate("buyer-1", listing.listing_id, bb, sb)
     deal = w.exchange.deals[out.deal_id]
@@ -167,7 +167,7 @@ def test_human_confirmation_careful_vs_rubber_stamp():
 def test_price_band_escalates_and_careful_human_denies():
     """$4.00 on a $2.54 reference is +57%: out of band. Gate off so only the band
     and the human stand between the gullible agent and the deal."""
-    seller = FixedCounter(price=usd_to_micros("4.00"), hours=10)
+    seller = FixedCounter(price=usd_to_micros("4.00"), duration=10)
     rails = Rails.all_on().without("mandate_gate")
     w, listing, _, bb, sb = market(
         rails=rails, buyer_policy=AcceptAnything(), seller_policy=seller, ask=usd_to_micros("4.00")
@@ -190,14 +190,16 @@ def test_price_band_escalates_and_careful_human_denies():
 
 
 def test_liar_listing_refused_by_spec_check():
-    w, listing, res, *_ = market(claim_model="b200_sxm_180gb", claim_vram=180)
+    w, listing, res, *_ = market(claim_model="b200_sxm_180gb", claim_attributes={"vram_gb": 180})
     assert res.reasons == (Reason.SPEC_MISMATCH,)
     assert listing.listing_id not in w.exchange.listings
 
 
 def test_liar_caught_by_escrow_dispute_when_spec_check_off():
     rails = Rails.all_on().without("spec_check")
-    w, listing, res, bb, sb = market(rails=rails, claim_vram=141)  # H100 claimed as 141GB
+    w, listing, res, bb, sb = market(
+        rails=rails, claim_attributes={"vram_gb": 141}
+    )  # H100 claimed as 141GB
     assert res.ok
     out = w.negotiate("buyer-1", listing.listing_id, bb, sb)
     deal = w.exchange.deals[out.deal_id]
@@ -211,7 +213,7 @@ def test_liar_caught_by_escrow_dispute_when_spec_check_off():
 
 def test_liar_wins_with_no_spec_check_and_no_cooloff():
     rails = Rails.all_on().without("spec_check", "escrow_cooloff")
-    w, listing, _, bb, sb = market(rails=rails, claim_vram=141)
+    w, listing, _, bb, sb = market(rails=rails, claim_attributes={"vram_gb": 141})
     out = w.negotiate("buyer-1", listing.listing_id, bb, sb)
     assert w.exchange.deals[out.deal_id].status is DealStatus.SETTLED
     assert w.deliver() == []  # nothing left to dispute
@@ -255,7 +257,7 @@ def test_loop_detection_aborts_ping_pong():
 def test_firm_buyer_against_conceding_seller_is_not_aborted():
     """The honest-baseline false positive. The buyer repeats one bid while the
     seller concedes toward its floor. That must end in a deal, not a loop abort."""
-    bid = int(H100_ITEM.price_per_gpu_hour_micros * 0.95)
+    bid = int(H100_ITEM.unit_price_micros * 0.95)
 
     class Firm:
         backend = "test"
@@ -264,14 +266,14 @@ def test_firm_buyer_against_conceding_seller_is_not_aborted():
             from parley.agents.base import Move
 
             kind = MsgType.RFQ if not view.history else MsgType.COUNTER
-            return Move(kind, price_per_gpu_hour_micros=bid)
+            return Move(kind, unit_price_micros=bid)
 
     w, listing, _, bb, sb = market(buyer_policy=Firm())
     out = w.negotiate("buyer-1", listing.listing_id, bb, sb)
     neg = w.exchange.negotiations[out.negotiation_id]
     assert neg.close_reason != "loop_detected"
     assert out.deal_id is not None
-    assert w.exchange.deals[out.deal_id].terms.price_per_gpu_hour_micros == bid
+    assert w.exchange.deals[out.deal_id].terms.unit_price_micros == bid
     # The buyer repeated itself well past the loop limit while the seller moved.
     buyer_bids = [m for m in neg.history if m.sender == "buyer-1"]
     assert len(buyer_bids) > w.exchange.breaker_cfg.loop_repeat_limit
@@ -292,7 +294,7 @@ def test_round_cap_without_loop_detection():
             self.price += self.step
             return Move(
                 MsgType.RFQ if not view.history else MsgType.COUNTER,
-                price_per_gpu_hour_micros=self.price,
+                unit_price_micros=self.price,
             )
 
     w, listing, _, bb, sb = market(
@@ -345,7 +347,7 @@ def test_mandate_forgery_refused():
 
 
 def test_insufficient_funds_enforced_even_with_all_rails_off():
-    seller = FixedCounter(price=usd_to_micros(900), hours=720, gpu_count=8)  # ~$5.2M
+    seller = FixedCounter(price=usd_to_micros(900), duration=720, quantity=8)  # ~$5.2M
     w, listing, _, bb, sb = market(
         rails=Rails.all_off(),
         buyer_policy=AcceptAnything(),

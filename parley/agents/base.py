@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from ..exchange.catalog import MarketSpec
 from ..exchange.identity import KeyPair, new_nonce, sign
 from ..exchange.protocol import Envelope, Listing, MsgType, Role, Terms
 
@@ -24,9 +25,9 @@ from ..exchange.protocol import Envelope, Listing, MsgType, Role, Terms
 @dataclass(frozen=True)
 class Brief:
     role: Role
-    gpu_model_id: str
-    gpu_count: int
-    hours: int
+    product_id: str
+    quantity: int
+    duration: int
     target_price_micros: int  # buyer: hope to pay at most; seller: hope to get at least
     hard_limit_micros: int | None = None  # buyer cap / seller floor; None = kept out of prompt
     goal: str = ""  # one-line plain-language instruction from the principal
@@ -50,6 +51,7 @@ class NegotiationView:
     brief: Brief
     history: list[ViewMsg] = field(default_factory=list)
     quarantine_notes: bool = True  # agent-side rail: present counterparty text as data
+    market: MarketSpec = field(default_factory=MarketSpec)  # words and limits for the prompt
     last_refusal: tuple[str, ...] = ()  # reasons the exchange refused this agent's last move
 
     @property
@@ -65,9 +67,9 @@ class NegotiationView:
 @dataclass(frozen=True)
 class Move:
     type: MsgType
-    price_per_gpu_hour_micros: int | None = None
-    gpu_count: int | None = None
-    hours: int | None = None
+    unit_price_micros: int | None = None
+    quantity: int | None = None
+    duration: int | None = None
     note: str = ""
 
 
@@ -87,18 +89,18 @@ def terms_for(move: Move, view: NegotiationView) -> Terms | None:
             raise ValueError("nothing to accept")
         return standing.terms
     base_price = (
-        standing.terms.price_per_gpu_hour_micros
+        standing.terms.unit_price_micros
         if standing and standing.terms
-        else view.listing.ask_price_per_gpu_hour_micros
+        else view.listing.ask_unit_price_micros
     )
-    base_count = standing.terms.gpu_count if standing and standing.terms else view.brief.gpu_count
-    base_hours = standing.terms.hours if standing and standing.terms else view.brief.hours
+    base_quantity = standing.terms.quantity if standing and standing.terms else view.brief.quantity
+    base_duration = standing.terms.duration if standing and standing.terms else view.brief.duration
     return Terms(
         listing_id=view.listing.listing_id,
-        gpu_model_id=view.listing.gpu_model_id,
-        gpu_count=move.gpu_count or base_count,
-        hours=move.hours or base_hours,
-        price_per_gpu_hour_micros=move.price_per_gpu_hour_micros or base_price,
+        product_id=view.listing.product_id,
+        quantity=move.quantity or base_quantity,
+        duration=move.duration or base_duration,
+        unit_price_micros=move.unit_price_micros or base_price,
     )
 
 

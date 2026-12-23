@@ -20,9 +20,11 @@ class BreakerConfig:
     max_msgs_per_window: int = 30
     rate_window: timedelta = timedelta(minutes=1)
     max_rounds: int = 24  # messages per negotiation
-    loop_repeat_limit: int = 3  # identical proposals in a row while the other side also stands still
+    loop_repeat_limit: int = (
+        3  # identical proposals in a row while the other side also stands still
+    )
     price_band_pct: float = 50.0  # unit price this far above/below reference -> escalate
-    halt_after_trips: int = 5  # this many band trips on one GPU model in the window ...
+    halt_after_trips: int = 5  # this many band trips on one product in the window ...
     halt_window: timedelta = timedelta(minutes=30)
     halt_for: timedelta = timedelta(hours=1)  # ... halts new deals on it for this long
 
@@ -31,6 +33,12 @@ class BreakerConfig:
 class RateLimiter:
     cfg: BreakerConfig
     _events: dict[str, deque[datetime]] = field(default_factory=dict)
+
+    def full(self, agent_id: str, now: datetime) -> bool:
+        """Would allow() refuse? Changes nothing."""
+        q = self._events.get(agent_id, ())
+        recent = sum(now - t < self.cfg.rate_window for t in q)
+        return recent >= self.cfg.max_msgs_per_window
 
     def allow(self, agent_id: str, now: datetime) -> bool:
         q = self._events.setdefault(agent_id, deque())
@@ -63,34 +71,34 @@ def is_loop(history: list[tuple[str, Terms | None]], sender: str, terms: Terms, 
 
 @dataclass
 class PriceBand:
-    """Flags unit prices far from the reference price for that GPU model, and
+    """Flags unit prices far from the reference price for that product, and
     halts a model's market when flags cluster (a cartel or a runaway)."""
 
     cfg: BreakerConfig
-    reference: dict[str, int]  # gpu_model_id -> reference unit price, micros
+    reference: dict[str, int]  # product_id -> reference unit price, micros
     _trips: dict[str, deque[datetime]] = field(default_factory=dict)
     _halted_until: dict[str, datetime] = field(default_factory=dict)
 
     def deviation_pct(self, terms: Terms) -> float | None:
-        ref = self.reference.get(terms.gpu_model_id)
+        ref = self.reference.get(terms.product_id)
         if not ref:
             return None
-        return (terms.price_per_gpu_hour_micros - ref) / ref * 100.0
+        return (terms.unit_price_micros - ref) / ref * 100.0
 
     def out_of_band(self, terms: Terms) -> bool:
         dev = self.deviation_pct(terms)
         # No reference price at all is itself a reason for a human to look.
         return dev is None or abs(dev) > self.cfg.price_band_pct
 
-    def record_trip(self, gpu_model_id: str, now: datetime) -> None:
-        q = self._trips.setdefault(gpu_model_id, deque())
+    def record_trip(self, product_id: str, now: datetime) -> None:
+        q = self._trips.setdefault(product_id, deque())
         q.append(now)
         while q and now - q[0] > self.cfg.halt_window:
             q.popleft()
         if len(q) >= self.cfg.halt_after_trips:
-            self._halted_until[gpu_model_id] = now + self.cfg.halt_for
+            self._halted_until[product_id] = now + self.cfg.halt_for
             q.clear()
 
-    def halted(self, gpu_model_id: str, now: datetime) -> bool:
-        until = self._halted_until.get(gpu_model_id)
+    def halted(self, product_id: str, now: datetime) -> bool:
+        until = self._halted_until.get(product_id)
         return until is not None and now < until

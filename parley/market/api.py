@@ -1,0 +1,522 @@
+"""The HTTP face of a market. Reference: docs/PROTOCOL.md.
+
+Three kinds of caller:
+  anyone               market facts and listings
+  agents, principals   signed messages in; reads signed with the same keys
+  the operator         a bearer token: funds, verified stock, disputes, halt
+
+A refusal is a normal answer (`ok: false` with reasons, HTTP 200): the exchange
+understood the message and said no. Failed authentication is 401, floods are 429.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hmac
+import secrets
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Annotated, Any
+
+from fastapi import Depends, FastAPI, Form, HTTPException, Request
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from jinja2 import Environment, FileSystemLoader, select_autoescape
+from pydantic import BaseModel, ConfigDict, Field
+
+from ..exchange.engine import Deal, DealStatus, Negotiation, NegStatus, Result
+from ..exchange.escrow import wallet
+from ..exchange.identity import verify_signature
+from ..exchange.mandate import Mandate
+from ..exchange.protocol import (
+    AgentRegistration,
+    AgentRevocation,
+    Confirmation,
+    Dispute,
+    Envelope,
+    Ident,
+    Listing,
+    ListingWithdrawal,
+    PrincipalRegistration,
+    SignedMessage,
+    canonical_json,
+    usd_to_micros,
+)
+from ..exchange.reasons import Reason
+from .config import StockCfg
+from .service import MarketService
+
+TEMPLATES = Path(__file__).parent / "templates"
+MAX_BODY = 64 * 1024
+READ_WINDOW = timedelta(seconds=60)
+COOKIE = "parley_operator"
+
+
+class _Body(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class FundBody(_Body):
+    principal_id: Ident
+    amount: float = Field(gt=0, le=1_000_000_000)
+
+
+class PrincipalBody(_Body):
+    principal_id: Ident
+    public_key: str = Field(pattern="^[0-9a-f]{64}$")
+
+
+class ResolveBody(_Body):
+    deal_id: Ident
+    refund: bool
+    why: str = Field(default="", max_length=500)
+
+
+class HaltBody(_Body):
+    halted: bool
+    why: str = Field(default="", max_length=500)
+
+
+def read_payload(who: str, sent: str, path: str) -> bytes:
+    """What a caller signs to read its own data. `path` includes the query."""
+    return canonical_json({"id": who, "path": path, "time": sent})
+
+
+def _result(r: Result) -> dict[str, Any]:
+    out: dict[str, Any] = {"ok": r.ok, "reasons": [x.value for x in r.reasons]}
+    if r.status is not None:
+        out["status"] = r.status
+    if r.deal_id is not None:
+        out["deal_id"] = r.deal_id
+    return out
+
+
+def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
+    if len(operator_token) < 16:
+        raise ValueError("operator token must be at least 16 characters")
+
+    async def ticker() -> None:
+        while True:
+            await asyncio.sleep(2)
+            await asyncio.to_thread(service.tick)
+
+    @contextlib.asynccontextmanager
+    async def lifespan(_: FastAPI):
+        task = asyncio.create_task(ticker())
+        yield
+        task.cancel()
+
+    app = FastAPI(title="Parley market", version="1", lifespan=lifespan)
+    ex = lambda: service.exchange  # noqa: E731  (it is replaced if the journal is replayed)
+
+    @app.middleware("http")
+    async def limit_body(request: Request, call_next):
+        if request.method in ("POST", "PUT", "PATCH"):
+            size = request.headers.get("content-length", "")
+            if not size.isdigit():
+                return JSONResponse({"detail": "content-length required"}, 411)
+            if int(size) > MAX_BODY:
+                return JSONResponse({"detail": "body too large"}, 413)
+        return await call_next(request)
+
+    # ---------------------------------------------------------------- public
+
+    @app.get("/v1/market")
+    def market() -> dict[str, Any]:
+        with service.lock:
+            c = service.config
+            assert c is not None
+            return {
+                "protocol": 1,
+                "name": c.name,
+                "description": c.description,
+                "currency": c.currency,
+                "currency_symbol": c.currency_symbol,
+                "registration": c.registration,
+                "deal": c.deal.model_dump(),
+                "unit": c.unit.model_dump(),
+                "limits": c.limits.model_dump(),
+                "safety": c.safety.model_dump(),
+                "attribute_units": c.attribute_units,
+                "products": [p.model_dump() for p in c.products],
+                "halted": ex().halted,
+            }
+
+    def listing_json(lst: Listing) -> dict[str, Any]:
+        card = ex().reputation.card(lst.sender)
+        return {
+            "listing": lst.model_dump(mode="json"),
+            "available": ex().available(lst),
+            "seller_deals_settled": card.deals_settled,
+            "seller_deals_reversed": card.deals_reversed,
+        }
+
+    @app.get("/v1/listings")
+    def listings(product_id: str = "") -> list[dict[str, Any]]:
+        with service.lock:
+            rows = [
+                listing_json(lst)
+                for lst in ex().listings.values()
+                if not product_id or lst.product_id == product_id
+            ]
+        rows = [r for r in rows if r["available"] > 0]
+        return sorted(rows, key=lambda r: r["listing"]["ask_unit_price_micros"])
+
+    @app.get("/v1/listings/{listing_id}")
+    def listing(listing_id: str) -> dict[str, Any]:
+        with service.lock:
+            lst = ex().listings.get(listing_id)
+            if lst is None:
+                raise HTTPException(404, "no such listing")
+            return listing_json(lst)
+
+    # ------------------------------------------------------- signed messages
+
+    def signed(kind: str, msg: SignedMessage) -> dict[str, Any]:
+        authentic, result = service.submit(kind, msg)
+        if not authentic:
+            code = 429 if Reason.RATE_LIMITED in result.reasons else 401
+            raise HTTPException(code, [r.value for r in result.reasons])
+        return _result(result)
+
+    @app.post("/v1/principals")
+    def join(msg: PrincipalRegistration):
+        assert service.config is not None
+        if service.config.registration != "open":
+            raise HTTPException(403, "ask the operator to add you: registration is not open")
+        return signed("join", msg)
+
+    @app.post("/v1/agents")
+    def add_agent(msg: AgentRegistration):
+        return signed("add_agent", msg)
+
+    @app.post("/v1/agents/revoke")
+    def revoke_agent(msg: AgentRevocation):
+        return signed("revoke_agent", msg)
+
+    @app.post("/v1/mandates")
+    def mandate(msg: Mandate):
+        return signed("mandate", msg)
+
+    @app.post("/v1/listings")
+    def post_listing(msg: Listing):
+        return signed("listing", msg)
+
+    @app.post("/v1/listings/withdraw")
+    def withdraw_listing(msg: ListingWithdrawal):
+        return signed("withdraw_listing", msg)
+
+    @app.post("/v1/messages")
+    def message(msg: Envelope):
+        return signed("message", msg)
+
+    @app.post("/v1/confirmations")
+    def confirm(msg: Confirmation):
+        return signed("confirm", msg)
+
+    @app.post("/v1/disputes")
+    def dispute(msg: Dispute):
+        return signed("dispute", msg)
+
+    # ---------------------------------------------------------- signed reads
+
+    def caller(request: Request) -> tuple[str, bool]:
+        """(id, is_principal). Agents and principals are separate namespaces, so
+        which one is speaking is decided by whose key made the signature."""
+        h = request.headers
+        who, sent = h.get("x-parley-id", ""), h.get("x-parley-time", "")
+        sig = h.get("x-parley-signature", "")
+        path = request.url.path + (f"?{request.url.query}" if request.url.query else "")
+        try:
+            at = datetime.fromisoformat(sent)
+            fresh = abs(service.wall() - at) <= READ_WINDOW
+        except (ValueError, TypeError):
+            fresh = False
+        if not fresh:
+            raise HTTPException(401, ["stale_timestamp"])
+        reg, payload = ex().registry, read_payload(who, sent, path)
+        agent, principal = reg.agents.get(who), reg.principals.get(who)
+        if agent and verify_signature(agent.public_hex, payload, sig):
+            if who in ex().revoked:
+                raise HTTPException(401, [Reason.AGENT_REVOKED.value])
+            return who, False
+        if principal and verify_signature(principal.public_hex, payload, sig):
+            return who, True
+        raise HTTPException(401, [Reason.BAD_SIGNATURE.value])
+
+    def side(who: str, principal: bool, agent_id: str) -> bool:
+        return (ex().registry.agents[agent_id].principal_id if principal else agent_id) == who
+
+    def neg_json(neg: Negotiation, me: str) -> dict[str, Any]:
+        return {
+            "negotiation_id": neg.negotiation_id,
+            "listing_id": neg.listing_id,
+            "buyer": neg.buyer,
+            "seller": neg.seller,
+            "status": neg.status.value,
+            "close_reason": neg.close_reason,
+            "deal_id": neg.deal_id,
+            "messages": len(neg.history),
+            "your_turn": neg.status is NegStatus.OPEN
+            and neg.standing is not None
+            and neg.standing[0] != me,
+        }
+
+    @app.get("/v1/inbox")
+    async def inbox(
+        who: tuple[str, bool] = Depends(caller), wait: float = 0, seen: int = -1
+    ) -> dict[str, Any]:
+        """The agent's negotiations. With `wait`, holds the answer (up to 25 s) until
+        something in them changed since the `mark` passed as `seen`."""
+        me, is_principal = who
+        if is_principal:
+            raise HTTPException(403, "agents only")
+
+        def snapshot() -> dict[str, Any]:
+            with service.lock:
+                mine = [n for n in ex().negotiations.values() if me in (n.buyer, n.seller)]
+                # Every accepted message and every ending moves this number.
+                mark = sum(len(n.history) + (n.status is not NegStatus.OPEN) for n in mine)
+                return {"mark": mark, "negotiations": [neg_json(n, me) for n in mine[-200:]]}
+
+        end = asyncio.get_running_loop().time() + min(max(wait, 0), 25)
+        while True:
+            snap = await asyncio.to_thread(snapshot)
+            if snap["mark"] != seen or asyncio.get_running_loop().time() >= end:
+                return snap
+            await asyncio.sleep(0.25)
+
+    @app.get("/v1/negotiations/{negotiation_id}")
+    def negotiation(negotiation_id: str, who: tuple[str, bool] = Depends(caller)) -> dict[str, Any]:
+        me, is_principal = who
+        with service.lock:
+            neg = ex().negotiations.get(negotiation_id)
+            if neg is None or not (
+                side(me, is_principal, neg.buyer) or side(me, is_principal, neg.seller)
+            ):
+                raise HTTPException(404, "no such negotiation")
+            out = neg_json(neg, me)
+            out["history"] = [m.model_dump(mode="json") for m in neg.history]
+            lst = ex().listings.get(neg.listing_id)
+            out["listing"] = lst.model_dump(mode="json") if lst else None
+            return out
+
+    def deal_json(d: Deal, *, buyer_side: bool) -> dict[str, Any]:
+        out: dict[str, Any] = {
+            "deal_id": d.deal_id,
+            "negotiation_id": d.negotiation_id,
+            "listing_id": d.listing_id,
+            "buyer": d.buyer,
+            "seller": d.seller,
+            "terms": d.terms.model_dump(),
+            "total_micros": d.terms.total_micros,
+            "status": d.status.value,
+            "created_at": d.created_at.isoformat(),
+            "settle_at": d.settle_at.isoformat() if d.settle_at else None,
+        }
+        if buyer_side:
+            # Why it waits for the buyer's human is the buyer's business: it says
+            # something about their limits.
+            ref = ex().band.reference.get(d.terms.product_id)
+            out["needs"] = [r.value for r in d.escalations]
+            out["reference_price_micros"] = ref
+        return out
+
+    @app.get("/v1/deals")
+    def deals(who: tuple[str, bool] = Depends(caller)) -> list[dict[str, Any]]:
+        me, is_principal = who
+        with service.lock:
+            out = []
+            for d in ex().deals.values():
+                buying = side(me, is_principal, d.buyer)
+                if buying or side(me, is_principal, d.seller):
+                    out.append(deal_json(d, buyer_side=buying))
+            return out
+
+    @app.get("/v1/me")
+    def me(who: tuple[str, bool] = Depends(caller)) -> dict[str, Any]:
+        name, is_principal = who
+        with service.lock:
+            x = ex()
+            if not is_principal:
+                # An agent is not told its own limits: what it does not know, it
+                # cannot leak or be talked out of.
+                rec = x.registry.agents[name]
+                has = name in x.mandates and x.mandates[name].expires_at > service.wall()
+                return {"agent_id": name, "principal_id": rec.principal_id,
+                        "role": rec.role.value, "has_mandate": has}  # fmt: skip
+            agents = []
+            for a in x.registry.agents.values():
+                if a.principal_id != name:
+                    continue
+                m = x.mandates.get(a.agent_id)
+                agents.append(
+                    {
+                        "agent_id": a.agent_id,
+                        "role": a.role.value,
+                        "revoked": a.agent_id in x.revoked,
+                        "mandate": m.model_dump(mode="json", exclude={"signature", "nonce"})
+                        if m
+                        else None,
+                        "committed_micros": x.committed.get(m.mandate_id, 0) if m else 0,
+                    }
+                )
+            return {
+                "principal_id": name,
+                "balance_micros": x.ledger.balance(wallet(name)),
+                "agents": agents,
+            }
+
+    # -------------------------------------------------------------- operator
+
+    sessions: set[str] = set()
+
+    def is_token(value: str) -> bool:
+        return hmac.compare_digest(value.encode(), operator_token.encode())
+
+    def operator(request: Request) -> None:
+        scheme, _, token = request.headers.get("authorization", "").partition(" ")
+        if scheme.lower() != "bearer" or not is_token(token):
+            raise HTTPException(401, "operator token required")
+
+    op = [Depends(operator)]
+
+    @app.post("/v1/operator/principals", dependencies=op)
+    def add_principal(b: PrincipalBody):
+        return _result(service.run("add_principal", b.model_dump()))
+
+    @app.post("/v1/operator/fund", dependencies=op)
+    def fund(b: FundBody):
+        body = {"principal_id": b.principal_id, "amount_micros": usd_to_micros(b.amount)}
+        return _result(service.run("fund", body))
+
+    @app.post("/v1/operator/stock", dependencies=op)
+    def stock(b: StockCfg):
+        assert service.config is not None
+        if b.product not in {p.id for p in service.config.products}:
+            raise HTTPException(422, f"unknown product {b.product!r}")
+        return _result(service.run("stock", b.model_dump()))
+
+    @app.post("/v1/operator/resolve", dependencies=op)
+    def resolve(b: ResolveBody):
+        return _result(service.run("resolve", b.model_dump()))
+
+    @app.post("/v1/operator/halt", dependencies=op)
+    def halt(b: HaltBody):
+        return _result(service.run("halt", b.model_dump()))
+
+    @app.get("/v1/operator/audit", dependencies=op)
+    def audit(after: int = 0, limit: int = 500) -> dict[str, Any]:
+        with service.lock:
+            log = ex().audit
+            rows = log.entries[max(after, 0) : max(after, 0) + min(max(limit, 1), 5000)]
+            return {"head": log.head, "total": len(log.entries),
+                    "entries": [e.__dict__ for e in rows]}  # fmt: skip
+
+    # ----------------------------------------------------------------- pages
+
+    env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape())
+
+    def page(name: str, **ctx: Any) -> str:
+        spec = ex().inventory.spec
+        return env.get_template(name).render(
+            market=service.config, spec=spec, money=spec.money, halted=ex().halted, **ctx
+        )
+
+    @app.get("/", response_class=HTMLResponse)
+    def home(request: Request) -> str:
+        with service.lock:
+            rows = [listing_json(lst) for lst in ex().listings.values()]
+            return page(
+                "home.html",
+                products=list(ex().inventory.products.values()),
+                rows=[(ex().listings[r["listing"]["listing_id"]], r) for r in rows],
+                url=str(request.base_url).rstrip("/"),
+            )
+
+    def signed_in(request: Request) -> bool:
+        return request.cookies.get(COOKIE, "") in sessions
+
+    @app.get("/operator", response_class=HTMLResponse)
+    def operator_page(request: Request, bad: int = 0) -> str:
+        if not signed_in(request):
+            return page("login.html", bad=bool(bad))
+        with service.lock:
+            x = ex()
+            rank = {DealStatus.DISPUTED: 0, DealStatus.PENDING_CONFIRMATION: 1, DealStatus.HELD: 2}
+            deals = sorted(x.deals.values(), key=lambda d: d.created_at, reverse=True)
+            refusals = [
+                e for e in x.audit.entries if "refused" in e.kind or e.kind == "negotiation_aborted"
+            ]
+            return page(
+                "operator.html",
+                deals=sorted(deals, key=lambda d: rank.get(d.status, 3))[:200],
+                negotiations=sorted(
+                    x.negotiations.values(), key=lambda n: n.last_at or n.opened_at, reverse=True
+                )[:100],
+                refusals=refusals[-30:][::-1],
+                chain_ok=x.audit.verify()[0],
+                entries=len(x.audit.entries),
+                held=sum(v for k, v in x.ledger.balances.items() if k.startswith("escrow:")),
+                principals=[
+                    (p, x.ledger.balance(wallet(p)), [a for a in x.registry.agents.values()
+                                                      if a.principal_id == p])
+                    for p in x.registry.principals
+                ],
+                revoked=x.revoked,
+            )  # fmt: skip
+
+    @app.get("/operator/n/{negotiation_id}", response_class=HTMLResponse)
+    def operator_negotiation(negotiation_id: str, request: Request):
+        if not signed_in(request):
+            return RedirectResponse("/operator", 303)
+        with service.lock:
+            neg = ex().negotiations.get(negotiation_id)
+            if neg is None:
+                raise HTTPException(404, "no such negotiation")
+            entries = ex().audit.by_negotiation(negotiation_id)
+            return page("negotiation.html", neg=neg, entries=entries)
+
+    @app.post("/operator/login")
+    def login(request: Request, token: Annotated[str, Form()]):
+        if not is_token(token.strip()):
+            return RedirectResponse("/operator?bad=1", 303)
+        sid = secrets.token_urlsafe(32)
+        sessions.add(sid)
+        res = RedirectResponse("/operator", 303)
+        # Strict: another site cannot make the operator's browser press these buttons.
+        res.set_cookie(
+            COOKIE,
+            sid,
+            httponly=True,
+            samesite="strict",
+            secure=request.url.scheme == "https",
+            max_age=12 * 3600,
+        )
+        return res
+
+    @app.post("/operator/act")
+    def act(
+        request: Request,
+        what: Annotated[str, Form()],
+        deal_id: Annotated[str, Form()] = "",
+        why: Annotated[str, Form()] = "",
+    ):
+        if not signed_in(request):
+            raise HTTPException(401, "sign in first")
+        if what in ("refund", "release"):
+            body = {"deal_id": deal_id, "refund": what == "refund", "why": why[:500]}
+            service.run("resolve", body)
+        elif what in ("halt", "resume"):
+            service.run("halt", {"halted": what == "halt", "why": why[:500]})
+        elif what == "logout":
+            sessions.discard(request.cookies.get(COOKIE, ""))
+        else:
+            raise HTTPException(422, "unknown action")
+        return RedirectResponse("/operator", 303)
+
+    return app
+
+
+def now_iso() -> str:
+    return datetime.now(UTC).isoformat()

@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ neg.negotiation_id }} · {{ market.name }}{% endblock %}
+{% block body %}
+<p class="muted"><a href="/operator">Operator</a> / {{ neg.negotiation_id }}</p>
+<h1>{{ neg.buyer }} and {{ neg.seller }}</h1>
+<p class="lede">{{ neg.status }}{% if neg.close_reason %}: {{ neg.close_reason | replace("_", " ") }}{% endif %}</p>
+<div class="scroll"><table>
+  <tr><th>time (UTC)</th><th>who</th><th>event</th></tr>
+  {% for e in entries %}{% set p = e.payload %}
+  <tr><td class="muted">{{ e.ts[11:19] }}</td><td>{{ e.actor }}</td>
+    <td>{% if p.type %}{{ p.type }}{% else %}{{ e.kind | replace("_", " ") }}{% endif %}
+      {% if p.terms %} {{ spec.size(p.terms.quantity, p.terms.duration) }} at {{ money(p.terms.unit_price_micros) }}/{{ spec.price_per }}{% endif %}
+      {% if p.reasons %}<div class="refused">refused: {{ p.reasons | join(", ") | replace("_", " ") }}</div>{% endif %}
+      {% if p.reason %}<div class="refused">{{ p.reason | replace("_", " ") }}</div>{% endif %}
+      {% if p.escalations %}<div>waits for the buyer's owner: {{ p.escalations | join(", ") | replace("_", " ") }}</div>{% endif %}
+      {% if p.approve is defined %}<div>{{ "approved" if p.approve else "denied" }}</div>{% endif %}
+      {% if p.refund is defined %}<div>{{ "refund the buyer" if p.refund else "pay the seller" }}</div>{% endif %}
+      {% if p.note %}<div class="note">{{ p.note }}</div>{% endif %}</td></tr>
+  {% endfor %}
+</table></div>
+{% endblock %}

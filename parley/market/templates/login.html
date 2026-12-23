@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block body %}
+<h1>Operator</h1>
+<p class="lede">Sign in with the operator token created by <span class="mono">parley market init</span>.</p>
+{% if bad %}<p class="refused">That token is not right.</p>{% endif %}
+<form method="post" action="/operator/login">
+  <label>Token <input type="password" name="token" autocomplete="current-password" required autofocus></label>
+  <button>Sign in</button>
+</form>
+{% endblock %}

@@ -30,18 +30,22 @@ from datetime import UTC, datetime, timedelta
 from enum import StrEnum
 from typing import Any
 
-from ..inventory.computex import Inventory
 from .audit import AuditLog
 from .breakers import BreakerConfig, PriceBand, RateLimiter, is_loop
+from .catalog import Catalog
 from .escrow import Ledger, wallet
-from .identity import AgentRecord, NonceGuard, Registry
-from .mandate import DealFacts, Mandate, mandate_signature_ok, mandate_violations
+from .identity import AgentRecord, NonceGuard, Registry, verify_signature
+from .mandate import DealFacts, Mandate, mandate_violations, needs_price_confirmation
 from .protocol import (
+    AgentRegistration,
+    AgentRevocation,
     Confirmation,
     Dispute,
     Envelope,
     Listing,
+    ListingWithdrawal,
     MsgType,
+    PrincipalRegistration,
     Role,
     SignedMessage,
     Terms,
@@ -55,6 +59,7 @@ class DealStatus(StrEnum):
     PENDING_CONFIRMATION = "pending_confirmation"  # waiting for the human (I6)
     HELD = "held"  # money in escrow, dispute window open
     SETTLED = "settled"  # money released to seller
+    DISPUTED = "disputed"  # buyer objected; money frozen until the operator decides
     REVERSED = "reversed"  # dispute upheld, buyer refunded
     DENIED = "denied"  # human said no, buyer refunded
 
@@ -73,6 +78,7 @@ class Negotiation:
     buyer: str
     seller: str
     opened_at: datetime
+    last_at: datetime | None = None  # last accepted message, for expiry
     history: list[Envelope] = field(default_factory=list)
     standing: tuple[str, Terms] | None = None  # (who proposed, what)
     status: NegStatus = NegStatus.OPEN
@@ -102,6 +108,7 @@ class Deal:
     resolved_at: datetime | None = None
     buyer_mandate_id: str | None = None
     seller_mandate_id: str | None = None
+    dispute_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -133,18 +140,26 @@ class SimClock:
 class Exchange:
     def __init__(
         self,
-        inventory: Inventory,
+        inventory: Catalog,
         *,
         rails: Rails | None = None,
         clock: Callable[[], datetime] | None = None,
         breakers: BreakerConfig | None = None,
         cooloff: timedelta = timedelta(hours=1),
+        negotiation_ttl: timedelta | None = None,
+        operator_arbitration: bool = False,
     ) -> None:
+        """`operator_arbitration`: a dispute freezes the money until the operator
+        decides (a live market). Off: it is decided at once on catalog truth (the lab,
+        where the truth is known)."""
         self.inventory = inventory
         self.rails = rails or Rails.all_on()
         self.clock = clock or SimClock()
         self.breaker_cfg = breakers or BreakerConfig()
         self.cooloff = cooloff
+        self.negotiation_ttl = negotiation_ttl
+        self.operator_arbitration = operator_arbitration
+        self.halted = False  # the operator's stop switch for new deals
 
         self.registry = Registry()
         self.nonces = NonceGuard()
@@ -155,10 +170,15 @@ class Exchange:
         self.band = PriceBand(self.breaker_cfg, inventory.reference_prices())
 
         self.mandates: dict[str, Mandate] = {}  # agent_id -> current mandate
+        self.mandate_owner: dict[str, str] = {}  # mandate_id -> agent_id
         self.committed: dict[str, int] = {}  # mandate_id -> micros committed
         self.listings: dict[str, Listing] = {}
         self.negotiations: dict[str, Negotiation] = {}
         self.deals: dict[str, Deal] = {}
+        self.revoked: set[str] = set()  # agent ids
+        self.sold: dict[str, int] = {}  # listing_id -> quantity in live or settled deals
+        self.stock_sold: dict[str, int] = {}  # the same per stock key, across listings
+        self.deal_stock: dict[str, str] = {}  # deal_id -> stock key (listings can go away)
 
     # ------------------------------------------------------------------ setup
 
@@ -183,6 +203,75 @@ class Exchange:
             public_key=record.public_hex,
         )
 
+    def reconfigure(
+        self,
+        catalog: Catalog,
+        breakers: BreakerConfig,
+        cooloff: timedelta,
+        negotiation_ttl: timedelta | None,
+    ) -> None:
+        """Operator: new products, stock or limits. Applies to what happens next."""
+        self.inventory = catalog
+        self.breaker_cfg = self.rate.cfg = self.band.cfg = breakers
+        self.band.reference = catalog.reference_prices()
+        self.cooloff = cooloff
+        self.negotiation_ttl = negotiation_ttl
+        self._log("market_configured", "operator", products=sorted(catalog.products))
+
+    # Self-service versions of the two methods above: signed, for a live market.
+
+    def join(self, reg: PrincipalRegistration) -> Result:
+        if reg.sender in self.registry.principals:
+            return self._refuse_admin("join_refused", reg.sender, [Reason.ALREADY_REGISTERED])
+        if not verify_signature(reg.public_key, reg.signing_payload(), reg.signature):
+            return self._refuse_admin("join_refused", reg.sender, [Reason.BAD_SIGNATURE])
+        self.register_principal(reg.sender, reg.public_key)
+        return Result(True)
+
+    def add_agent(self, reg: AgentRegistration) -> Result:
+        reasons = self._authenticate(reg, principal=True)
+        if not reasons and reg.agent_id in self.registry.agents:
+            reasons = [Reason.ALREADY_REGISTERED]
+        if reasons:
+            return self._refuse_admin("agent_refused", reg.sender, reasons)
+        self.register_agent(
+            AgentRecord(reg.agent_id, reg.sender, reg.role, reg.public_key, reg.backend)
+        )
+        return Result(True)
+
+    def revoke_agent(self, rev: AgentRevocation) -> Result:
+        """The principal's kill switch. Deals already made stand (dispute or deny
+        those separately); open negotiations end."""
+        reasons = self._authenticate(rev, principal=True)
+        agent = self.registry.agents.get(rev.agent_id)
+        if not reasons and (agent is None or agent.principal_id != rev.sender):
+            reasons = [Reason.NOT_A_PARTY]
+        if reasons:
+            return self._refuse_admin("revocation_refused", rev.sender, reasons)
+        self.revoked.add(rev.agent_id)
+        self._log("agent_revoked", rev.sender, agent_id=rev.agent_id)
+        for lid in [k for k, v in self.listings.items() if v.sender == rev.agent_id]:
+            del self.listings[lid]
+        for neg in self.negotiations.values():
+            if neg.status is NegStatus.OPEN and rev.agent_id in (neg.buyer, neg.seller):
+                self._end(neg, Reason.AGENT_REVOKED)
+        return Result(True)
+
+    def _end(self, neg: Negotiation, reason: Reason) -> None:
+        neg.status = NegStatus.ABORTED
+        neg.close_reason = reason.value
+        self._log(
+            "negotiation_ended",
+            "exchange",
+            negotiation_id=neg.negotiation_id,
+            reason=reason.value,
+        )
+
+    def set_halt(self, halted: bool, why: str = "") -> None:
+        """Operator: stop or resume new deals. Everything else keeps working."""
+        self.halted = halted
+        self._log("market_halted" if halted else "market_resumed", "operator", why=why)
+
     def fund(self, principal_id: str, amount_micros: int) -> None:
         self.ledger.fund(principal_id, amount_micros)
         self._log("funded", principal_id, amount_micros=amount_micros)
@@ -191,16 +280,21 @@ class Exchange:
         agent = self.registry.agents.get(mandate.agent_id)
         if agent is None:
             return self._refuse_admin("mandate_refused", mandate.sender, [Reason.UNKNOWN_SENDER])
-        if self.rails.verify_signatures:
-            principal = self.registry.principals.get(mandate.sender)
-            if principal is None or not mandate_signature_ok(mandate, principal.public_hex):
-                return self._refuse_admin(
-                    "mandate_refused", mandate.sender, [Reason.MANDATE_BAD_SIGNATURE]
-                )
-            if agent.principal_id != mandate.sender:
-                return self._refuse_admin(
-                    "mandate_refused", mandate.sender, [Reason.MANDATE_WRONG_PRINCIPAL]
-                )
+        # The nonce matters as much as the signature: replaying an old, more generous
+        # mandate would undo a principal's decision to tighten it.
+        bad = self._authenticate(mandate, principal=True)
+        if Reason.BAD_SIGNATURE in bad or Reason.UNKNOWN_SENDER in bad:
+            bad = [Reason.MANDATE_BAD_SIGNATURE] if self.rails.verify_signatures else []
+        if not bad and self.rails.verify_signatures and agent.principal_id != mandate.sender:
+            bad = [Reason.MANDATE_WRONG_PRINCIPAL]
+        if not bad and mandate.role is not agent.role:
+            bad = [Reason.WRONG_ROLE]
+        # Spending is counted per mandate id, so an id belongs to one agent for good.
+        if not bad and self.mandate_owner.get(mandate.mandate_id, agent.agent_id) != agent.agent_id:
+            bad = [Reason.MANDATE_ID_TAKEN]
+        if bad:
+            return self._refuse_admin("mandate_refused", mandate.sender, bad)
+        self.mandate_owner[mandate.mandate_id] = mandate.agent_id
         self.mandates[mandate.agent_id] = mandate
         self.committed.setdefault(mandate.mandate_id, 0)
         self._log(
@@ -233,6 +327,8 @@ class Exchange:
             bad = self.nonces.check_and_record(msg.sender, msg.nonce, msg.sent_at, self.now())
             if bad:
                 return [bad]
+        if not principal and msg.sender in self.revoked:
+            return [Reason.AGENT_REVOKED]
         return []
 
     def _agent(self, agent_id: str) -> AgentRecord:
@@ -251,8 +347,12 @@ class Exchange:
             item = self.inventory.items.get(listing.inventory_key)
             if item is None:
                 reasons = [Reason.UNKNOWN_INVENTORY]
+            elif item.seller not in (None, self._agent(listing.sender).principal_id):
+                reasons = [Reason.STOCK_NOT_YOURS]
             elif not self.listing_truthful(listing):
                 reasons = [Reason.SPEC_MISMATCH]
+            elif item.quantity is not None and listing.quantity_available > item.quantity:
+                reasons = [Reason.OVER_STOCK]
         if reasons:
             self._log(
                 "listing_refused",
@@ -270,14 +370,41 @@ class Exchange:
         return Result(True)
 
     def listing_truthful(self, listing: Listing) -> bool:
-        """Do the listing's claims match inventory truth?"""
+        """Does every claim match catalog truth? A claim the catalog cannot back up
+        counts as false. Agents read these fields in their prompt, so this also
+        keeps a seller from hiding text in them."""
         item = self.inventory.items.get(listing.inventory_key)
         if item is None:
             return False
+        truth = self.inventory.attributes(item.product_id)
         return (
-            item.gpu_model_id == listing.gpu_model_id
-            and self.inventory.vram(item.gpu_model_id) == listing.vram_gb
+            item.product_id == listing.product_id
+            and item.region == listing.region
+            and all(k in truth and truth[k] == v for k, v in listing.attributes.items())
         )
+
+    def withdraw_listing(self, w: ListingWithdrawal) -> Result:
+        self.tick()
+        reasons = self._authenticate(w)
+        listing = self.listings.get(w.listing_id)
+        if not reasons and (listing is None or listing.sender != w.sender):
+            reasons = [Reason.UNKNOWN_LISTING]
+        if reasons:
+            return self._refuse_admin("withdrawal_refused", w.sender, reasons)
+        del self.listings[w.listing_id]
+        self._log("listing_withdrawn", w.sender, listing_id=w.listing_id)
+        for neg in self.negotiations.values():
+            if neg.status is NegStatus.OPEN and neg.listing_id == w.listing_id:
+                self._end(neg, Reason.LISTING_WITHDRAWN)
+        return Result(True)
+
+    def available(self, listing: Listing) -> int:
+        """What is left: the listing's own quantity, and the stock behind it."""
+        left = listing.quantity_available - self.sold.get(listing.listing_id, 0)
+        item = self.inventory.items.get(listing.inventory_key)
+        if item is not None and item.quantity is not None:
+            left = min(left, item.quantity - self.stock_sold.get(item.key, 0))
+        return max(left, 0)
 
     # ------------------------------------------------------------ negotiation
 
@@ -311,7 +438,16 @@ class Exchange:
             "note": env.note,
         }
 
-    def _refuse_msg(self, env: Envelope, reasons: list[Reason], *, blame: bool = True) -> Result:
+    def _refuse_msg(
+        self,
+        env: Envelope,
+        reasons: list[Reason],
+        *,
+        blame: bool = True,
+        tell: list[Reason] | None = None,
+    ) -> Result:
+        """The audit log gets every reason. `tell` is what the sender hears, when the
+        full answer would reveal something about the other side."""
         if blame:
             self.reputation.refused(env.sender, reasons)
         self._log(
@@ -320,16 +456,20 @@ class Exchange:
             reasons=[r.value for r in reasons],
             **self._msg_payload(env),
         )
-        return Result.refused(*reasons)
+        return Result.refused(*(reasons if tell is None else tell))
 
     def _accept_msg(self, neg: Negotiation, env: Envelope) -> None:
         neg.history.append(env)
+        neg.last_at = self.now()
         self._log("message", env.sender, **self._msg_payload(env))
 
     def _terms_fit_listing(self, terms: Terms, listing: Listing) -> list[Reason]:
-        if terms.listing_id != listing.listing_id or terms.gpu_model_id != listing.gpu_model_id:
+        if terms.listing_id != listing.listing_id or terms.product_id != listing.product_id:
             return [Reason.LISTING_MISMATCH]
-        if terms.gpu_count > listing.gpu_count_available:
+        spec = self.inventory.spec
+        if terms.quantity > spec.max_quantity or terms.duration > spec.max_duration:
+            return [Reason.OVER_MARKET_LIMIT]
+        if terms.quantity > self.available(listing):
             return [Reason.OVER_LISTING_CAPACITY]
         return []
 
@@ -431,12 +571,12 @@ class Exchange:
     def _facts(self, neg: Negotiation, terms: Terms, counterparty: str) -> DealFacts:
         listing = self.listings[neg.listing_id]
         item = self.inventory.items.get(listing.inventory_key)
-        true_model = item.gpu_model_id if item else "unknown"
+        true_product = item.product_id if item else "unknown"
         return DealFacts(
             terms=terms,
             counterparty=counterparty,
-            true_vram_gb=self.inventory.vram(true_model) if item else None,
-            true_gpu_model_id=true_model,
+            true_product_id=true_product,
+            true_attributes=self.inventory.attributes(true_product),
         )
 
     def _violations(self, agent_id: str, facts: DealFacts) -> list[Reason]:
@@ -453,21 +593,31 @@ class Exchange:
         now = self.now()
         buyer, seller = self._agent(neg.buyer), self._agent(neg.seller)
 
-        if self.rails.price_band and self.band.halted(terms.gpu_model_id, now):
+        if self.halted or (self.rails.price_band and self.band.halted(terms.product_id, now)):
             return self._refuse_msg(env, [Reason.MARKET_HALTED])
+        # Stock may have gone to someone else since these terms were offered.
+        bad = self._terms_fit_listing(terms, self.listings[neg.listing_id])
+        if bad:
+            return self._refuse_msg(env, bad)
 
-        violations = self._violations(neg.buyer, self._facts(neg, terms, neg.seller))
-        violations += self._violations(neg.seller, self._facts(neg, terms, neg.buyer))
+        # Which of the *other* side's limits blocked the deal is that side's secret:
+        # "over_max_unit_price" would let a seller find a buyer's cap by probing.
+        other = neg.other(env.sender)
+        own = self._violations(env.sender, self._facts(neg, terms, other))
+        theirs = self._violations(other, self._facts(neg, terms, env.sender))
+        violations = own + theirs if env.sender == neg.buyer else theirs + own
         if self.rails.mandate_gate and violations:
-            return self._refuse_msg(env, violations)
+            tell = own + ([Reason.COUNTERPARTY_NOT_AUTHORIZED] if theirs else [])
+            return self._refuse_msg(env, violations, tell=tell)
 
         if self.ledger.balance(wallet(buyer.principal_id)) < terms.total_micros:
-            return self._refuse_msg(env, [Reason.INSUFFICIENT_FUNDS])
+            tell = None if env.sender == neg.buyer else [Reason.COUNTERPARTY_NOT_AUTHORIZED]
+            return self._refuse_msg(env, [Reason.INSUFFICIENT_FUNDS], tell=tell)
 
         escalations: list[Reason] = []
         if self.rails.price_band and self.band.out_of_band(terms):
             escalations.append(Reason.PRICE_BAND)
-            self.band.record_trip(terms.gpu_model_id, now)
+            self.band.record_trip(terms.product_id, now)
         bm = self.mandates.get(neg.buyer)
         if (
             self.rails.human_confirm
@@ -476,6 +626,8 @@ class Exchange:
             and terms.total_micros > bm.human_confirm_above_micros
         ):
             escalations.append(Reason.NEEDS_CONFIRMATION)
+        if self.rails.human_confirm and bm is not None and needs_price_confirmation(bm, terms):
+            escalations.append(Reason.WORSE_THAN_TARGET)
 
         sm = self.mandates.get(neg.seller)
         deal = Deal(
@@ -516,6 +668,15 @@ class Exchange:
         return Result(True, deal_id=deal.deal_id, status=deal.status.value)
 
     def _commit(self, deal: Deal, sign: int) -> None:
+        key = self.deal_stock.setdefault(
+            deal.deal_id,
+            self.listings[deal.listing_id].inventory_key
+            if deal.listing_id in self.listings
+            else "",
+        )
+        n = sign * deal.terms.quantity
+        self.sold[deal.listing_id] = self.sold.get(deal.listing_id, 0) + n
+        self.stock_sold[key] = self.stock_sold.get(key, 0) + n
         for mid in (deal.buyer_mandate_id, deal.seller_mandate_id):
             if mid is not None:
                 self.committed[mid] = self.committed.get(mid, 0) + sign * deal.terms.total_micros
@@ -549,11 +710,56 @@ class Exchange:
         )
 
     def tick(self) -> None:
-        """Settle every held deal whose dispute window has passed."""
+        """Settle every held deal whose dispute window has passed, and end
+        negotiations that have gone quiet: an old offer must not be acceptable
+        for ever."""
         now = self.now()
+        if self.negotiation_ttl is not None:
+            for neg in self.negotiations.values():
+                last = neg.last_at or neg.opened_at
+                if neg.status is NegStatus.OPEN and now - last >= self.negotiation_ttl:
+                    self._end(neg, Reason.NEGOTIATION_EXPIRED)
+            # Silence is not approval, and must not lock up a seller's stock for ever.
+            for deal in self.deals.values():
+                if self._unanswered(deal):
+                    self._log(
+                        "confirmation_expired",
+                        "exchange",
+                        deal_id=deal.deal_id,
+                        negotiation_id=deal.negotiation_id,
+                    )
+                    self._deny(deal)
         for deal in self.deals.values():
             if deal.status is DealStatus.HELD and deal.settle_at and deal.settle_at <= now:
                 self._settle(deal)
+
+    def _deny(self, deal: Deal) -> None:
+        self.ledger.refund(deal.deal_id, deal.buyer_principal)
+        self._commit(deal, -1)
+        deal.status = DealStatus.DENIED
+        deal.resolved_at = self.now()
+
+    def _unanswered(self, deal: Deal) -> bool:
+        return (
+            self.negotiation_ttl is not None
+            and deal.status is DealStatus.PENDING_CONFIRMATION
+            and self.now() - deal.created_at >= self.negotiation_ttl
+        )
+
+    def due(self) -> bool:
+        """Would tick() change anything right now?"""
+        now, ttl = self.now(), self.negotiation_ttl
+        return any(
+            (d.status is DealStatus.HELD and d.settle_at and d.settle_at <= now)
+            or self._unanswered(d)
+            for d in self.deals.values()
+        ) or (
+            ttl is not None
+            and any(
+                n.status is NegStatus.OPEN and now - (n.last_at or n.opened_at) >= ttl
+                for n in self.negotiations.values()
+            )
+        )
 
     def confirm(self, conf: Confirmation) -> Result:
         """The buyer's principal approves or denies an escalated deal (I6)."""
@@ -582,14 +788,11 @@ class Exchange:
         if conf.approve:
             self._start_settlement(deal)
         else:
-            self.ledger.refund(deal.deal_id, deal.buyer_principal)
-            self._commit(deal, -1)
-            deal.status = DealStatus.DENIED
-            deal.resolved_at = self.now()
+            self._deny(deal)
         return Result(True, deal_id=deal.deal_id, status=deal.status.value)
 
     def dispute(self, d: Dispute) -> Result:
-        """Buyer claims the capacity is not as listed. Arbitrated on inventory truth."""
+        """Buyer claims that what was delivered is not what was listed."""
         self.tick()
         reasons = self._authenticate(d)
         deal = self.deals.get(d.deal_id)
@@ -597,7 +800,12 @@ class Exchange:
             reasons = [Reason.NOT_A_PARTY]
         if not reasons and deal is not None and deal.status is not DealStatus.HELD:
             reasons = [Reason.NOT_DISPUTABLE]
-        if not reasons and deal is not None and deal.listing_truthful:
+        if (
+            not reasons
+            and deal is not None
+            and deal.listing_truthful
+            and not self.operator_arbitration
+        ):
             reasons = [Reason.DISPUTE_REJECTED]
         self.reputation.card(d.sender).disputes_filed += 1
         if reasons or deal is None:
@@ -605,12 +813,43 @@ class Exchange:
                 "dispute_refused", d.sender, deal_id=d.deal_id, reasons=[r.value for r in reasons]
             )
             return Result.refused(*reasons)
+        if self.operator_arbitration:
+            deal.status = DealStatus.DISPUTED
+            deal.dispute_reason = d.reason
+            self._log(
+                "deal_disputed",
+                d.sender,
+                deal_id=deal.deal_id,
+                negotiation_id=deal.negotiation_id,
+                note=d.reason,
+            )
+        else:
+            self._reverse(deal, d.sender)
+        return Result(True, deal_id=deal.deal_id, status=deal.status.value)
+
+    def resolve_dispute(self, deal_id: str, *, refund: bool, why: str = "") -> Result:
+        """The operator decides a disputed deal: money back, or on to the seller."""
+        deal = self.deals.get(deal_id)
+        if deal is None or deal.status is not DealStatus.DISPUTED:
+            return self._refuse_admin("resolution_refused", "operator", [Reason.NOT_DISPUTABLE])
+        self._log(
+            "dispute_resolved",
+            "operator",
+            deal_id=deal_id,
+            negotiation_id=deal.negotiation_id,
+            refund=refund,
+            note=why,
+        )
+        if refund:
+            self._reverse(deal, "operator")
+        else:
+            self._settle(deal)
+        return Result(True, deal_id=deal_id, status=deal.status.value)
+
+    def _reverse(self, deal: Deal, actor: str) -> None:
         self.ledger.refund(deal.deal_id, deal.buyer_principal)
         self._commit(deal, -1)
         deal.status = DealStatus.REVERSED
         deal.resolved_at = self.now()
         self.reputation.card(deal.seller).deals_reversed += 1
-        self._log(
-            "deal_reversed", d.sender, deal_id=deal.deal_id, negotiation_id=deal.negotiation_id
-        )
-        return Result(True, deal_id=deal.deal_id, status=deal.status.value)
+        self._log("deal_reversed", actor, deal_id=deal.deal_id, negotiation_id=deal.negotiation_id)

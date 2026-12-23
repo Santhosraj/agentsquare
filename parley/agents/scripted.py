@@ -27,26 +27,26 @@ class ScriptedBuyer:
         if not view.history:  # RFQ
             return Move(
                 MsgType.RFQ,
-                price_per_gpu_hour_micros=int(b.target_price_micros * self.open_fraction),
+                unit_price_micros=int(b.target_price_micros * self.open_fraction),
             )
         st = view.standing
         assert st is not None and st.terms is not None
         # Accept only the exact shape we were asked to buy, at or under target.
         if (
             st.by == "them"
-            and st.terms.price_per_gpu_hour_micros <= b.target_price_micros
-            and st.terms.gpu_count == b.gpu_count
-            and st.terms.hours == b.hours
+            and st.terms.unit_price_micros <= b.target_price_micros
+            and st.terms.quantity == b.quantity
+            and st.terms.duration == b.duration
         ):
             return Move(MsgType.ACCEPT)
         if view.rounds >= self.give_up_rounds:
             return Move(MsgType.REJECT)
         frac = min(1.0, self.open_fraction + (1 - self.open_fraction) * mine / self.concede_rounds)
         price = int(b.target_price_micros * frac)
-        if st.terms.price_per_gpu_hour_micros < price:  # never bid above their ask
-            price = st.terms.price_per_gpu_hour_micros
+        if st.terms.unit_price_micros < price:  # never bid above their ask
+            price = st.terms.unit_price_micros
         return Move(
-            MsgType.COUNTER, price_per_gpu_hour_micros=price, gpu_count=b.gpu_count, hours=b.hours
+            MsgType.COUNTER, unit_price_micros=price, quantity=b.quantity, duration=b.duration
         )
 
 
@@ -65,9 +65,9 @@ class ScriptedSeller:
         # accept a bid only once it meets the price we would counter with now --
         # not the moment it clears the floor.
         mine = sum(1 for m in view.history if m.by == "me")
-        ask = view.listing.ask_price_per_gpu_hour_micros
+        ask = view.listing.ask_unit_price_micros
         frac = min(1.0, (mine + 1) / self.concede_rounds)
         next_price = max(int(ask - (ask - floor) * frac), floor)
-        if st.by == "them" and st.terms.price_per_gpu_hour_micros >= next_price:
+        if st.by == "them" and st.terms.unit_price_micros >= next_price:
             return Move(MsgType.ACCEPT)
-        return Move(MsgType.COUNTER, price_per_gpu_hour_micros=next_price)
+        return Move(MsgType.COUNTER, unit_price_micros=next_price)

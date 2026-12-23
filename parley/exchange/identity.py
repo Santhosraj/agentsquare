@@ -45,6 +45,13 @@ class KeyPair:
     def from_seed(cls, seed: str) -> KeyPair:
         return cls(Ed25519PrivateKey.from_private_bytes(hashlib.sha256(seed.encode()).digest()))
 
+    @classmethod
+    def from_private_hex(cls, private_hex: str) -> KeyPair:
+        return cls(Ed25519PrivateKey.from_private_bytes(bytes.fromhex(private_hex)))
+
+    def private_hex(self) -> str:
+        return self._private.private_bytes_raw().hex()
+
     def sign(self, payload: bytes) -> str:
         return self._private.sign(payload).hex()
 
@@ -120,6 +127,9 @@ class Registry:
 class NonceGuard:
     window: timedelta = timedelta(minutes=5)
     _seen: dict[str, dict[str, datetime]] = field(default_factory=dict)
+
+    def seen(self, sender: str, nonce: str) -> bool:
+        return nonce in self._seen.get(sender, {})
 
     def check_and_record(
         self, sender: str, nonce: str, sent_at: datetime, now: datetime

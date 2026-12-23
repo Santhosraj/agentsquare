@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}Operator · {{ market.name }}{% endblock %}
+{% block body %}
+<h1>Operator</h1>
+<ul class="facts">
+  <li>Held in escrow <b>{{ money(held) }}</b></li>
+  <li>Audit log <b>{{ entries }} entries</b>, {% if chain_ok %}<span class="held-t">intact</span>{% else %}<span class="refused">BROKEN</span>{% endif %}</li>
+</ul>
+<form class="inline" method="post" action="/operator/act">
+  <button name="what" value="{{ 'resume' if halted else 'halt' }}">{{ "Allow deals again" if halted else "Stop all new deals" }}</button>
+  <button name="what" value="logout">Sign out</button>
+</form>
+
+<h2>Deals</h2>
+{% if deals %}
+<div class="scroll"><table>
+  <tr><th>deal</th><th>what</th><th class="num">total</th><th>buyer → seller</th><th>status</th><th></th></tr>
+  {% for d in deals %}
+  <tr class="{{ 'hit' if d.status == 'disputed' else '' }}">
+    <td><a href="/operator/n/{{ d.negotiation_id }}">{{ d.deal_id }}</a></td>
+    <td>{{ d.terms.product_id }}, {{ spec.size(d.terms.quantity, d.terms.duration) }} at {{ money(d.terms.unit_price_micros) }}/{{ spec.price_per }}</td>
+    <td class="num">{{ money(d.terms.total_micros) }}</td>
+    <td>{{ d.buyer }} → {{ d.seller }}</td>
+    <td class="{{ 'refused' if d.status == 'disputed' else '' }}">{{ {"pending_confirmation": "waiting for the buyer's owner", "held": "in escrow"}.get(d.status, d.status) }}
+      {% if d.escalations %}<div class="muted">{{ d.escalations | join(", ") | replace("_", " ") }}</div>{% endif %}
+      {% if d.dispute_reason %}<div class="note">{{ d.dispute_reason }}</div>{% endif %}</td>
+    <td>{% if d.status == "disputed" %}
+      <form method="post" action="/operator/act"><input type="hidden" name="deal_id" value="{{ d.deal_id }}">
+        <button name="what" value="refund">Refund buyer</button>
+        <button name="what" value="release">Pay seller</button></form>{% endif %}</td>
+  </tr>
+  {% endfor %}
+</table></div>
+{% else %}<p class="muted">No deals yet.</p>{% endif %}
+
+<h2>Negotiations</h2>
+{% if negotiations %}
+<div class="scroll"><table>
+  <tr><th>negotiation</th><th>buyer → seller</th><th class="num">messages</th><th>status</th></tr>
+  {% for n in negotiations %}
+  <tr><td><a href="/operator/n/{{ n.negotiation_id }}">{{ n.negotiation_id }}</a></td><td>{{ n.buyer }} → {{ n.seller }}</td>
+    <td class="num">{{ n.history | length }}</td><td>{{ n.status }}{% if n.close_reason %} <span class="muted">{{ n.close_reason | replace("_", " ") }}</span>{% endif %}</td></tr>
+  {% endfor %}
+</table></div>
+{% else %}<p class="muted">None yet.</p>{% endif %}
+
+<h2>Members</h2>
+{% if principals %}
+<div class="scroll"><table>
+  <tr><th>who</th><th class="num">balance</th><th>agents</th></tr>
+  {% for p, balance, agents in principals %}
+  <tr><td>{{ p }}</td><td class="num">{{ money(balance) }}</td><td>{% for a in agents %}{{ a.agent_id }} <span class="muted">{{ a.role }}{{ ", revoked" if a.agent_id in revoked }}</span>{{ "; " if not loop.last }}{% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+  {% endfor %}
+</table></div>
+{% else %}<p class="muted">Nobody has joined yet.</p>{% endif %}
+
+<h2>Recently refused</h2>
+{% if refusals %}
+<div class="scroll"><table>
+  <tr><th>time (UTC)</th><th>who</th><th>why</th></tr>
+  {% for e in refusals %}
+  <tr><td class="muted">{{ e.ts[:19] | replace("T", " ") }}</td><td>{{ e.actor }}</td><td>{{ (e.payload.reasons | join(", ") if e.payload.reasons else e.payload.reason) | replace("_", " ") }}</td></tr>
+  {% endfor %}
+</table></div>
+{% else %}<p class="muted">Nothing has been refused.</p>{% endif %}
+{% endblock %}

@@ -1,0 +1,17 @@
+# Rentals: a price per GPU per hour.
+name: GPU compute
+description: Spare GPU capacity, rented by the hour.
+currency: USD
+currency_symbol: $
+registration: open
+deal: {noun: GPU compute rental, buy_verb: Rent, sell_phrase: Rent out this capacity}
+unit: {quantity: GPU, duration: hour, duration_short: h}
+limits: {max_quantity: 64, max_duration: 720}
+attribute_units: {vram_gb: GB}
+safety: {cooloff_minutes: 60, price_band_pct: 25}
+products:
+  - {id: h100_sxm_80gb, name: NVIDIA H100 SXM, attributes: {vram_gb: 80}, reference_price: 2.54}
+  - {id: rtx_4090_24gb, name: NVIDIA RTX 4090, attributes: {vram_gb: 24}, reference_price: 0.40}
+stock:
+  # What you have checked really exists. A listing that claims more is refused.
+  - {key: rack-7, product: h100_sxm_80gb, seller: northside, quantity: 8, region: eu-west}
