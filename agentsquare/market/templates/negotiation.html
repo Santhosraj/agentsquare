@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}{{ neg.buyer }} and {{ neg.seller }} · {{ market.name }}{% endblock %}
+{% block body %}
+<p class="muted"><a href="/operator">Operator</a> / {{ neg.negotiation_id }}</p>
+<h1>{{ neg.buyer }} and {{ neg.seller }}</h1>
+<p class="lede">{{ {"open": "Still negotiating", "deal": "Deal", "rejected": "No deal", "aborted": "Stopped by the exchange"}.get(neg.status, neg.status) }}{% if neg.close_reason and neg.status == "aborted" %}: {{ why(neg.close_reason) }}{% endif %}.
+What the agents said, and every check the exchange ran. What they were thinking is not sent to the market. Each owner can read their own agent's reasoning with <span class="mono">agentsquare watch</span>.</p>
+{% set verbs = {"rfq": "Bids", "counter": "Offers", "accept": "Accepts", "reject": "Walks away", "withdraw": "Withdraws"} %}
+{% set tried = {"rfq": "Tried to bid", "counter": "Tried to offer", "accept": "Tried to accept", "reject": "Tried to walk away", "withdraw": "Tried to withdraw"} %}
+<ol class="story">
+  {% for e in entries %}{% set p = e.payload %}
+  {% if e.kind != "deal_held" %}
+  <li>
+    <div class="who">{{ "exchange" if e.kind == "deal_opened" else e.actor }}<small>{{ e.ts[11:19] }} UTC{% if e.actor == neg.buyer and e.kind != "deal_opened" %} · buyer{% elif e.actor == neg.seller and e.kind != "deal_opened" %} · seller{% endif %}</small></div>
+    <div>
+      {% if e.kind == "deal_opened" %}
+      {% set waits = p.escalations or p.seller_asks %}<p class="act">{{ "Deal, waiting for review" if waits else "Deal" }}: <b>{{ money(p.total_micros) }}</b> {{ "waits" if p.paid_outside and waits else "to be paid between the two owners" if p.paid_outside else "is frozen" if waits else "goes into escrow" }}</p>
+      {% elif p.type %}
+      <p class="act">{{ (tried if p.reasons or p.reason else verbs)[p.type] }}{% if p.terms %} <b>{{ money(p.terms.unit_price_micros) }}</b>/{{ spec.price_per }} for {{ spec.size(p.terms.quantity, p.terms.duration) }}, {{ money(p.terms.unit_price_micros * p.terms.quantity * p.terms.duration) }} in all{% endif %}</p>
+      {% else %}
+      <p class="act">{{ e.kind | replace("_", " ") | capitalize }}{% if p.approve is defined %}: {{ "approved" if p.approve else "denied" }}{% endif %}{% if p.refund is defined %}: {{ "refund the buyer" if p.refund else "pay the seller" }}{% endif %}</p>
+      {% endif %}
+      {% if p.note %}<blockquote class="note">{{ p.note }}</blockquote>{% endif %}
+      {% set cs = checks(e.kind, p) %}
+      {% if cs %}
+      <ul class="checks">
+        {% for c in cs %}<li><span class="st {{ {'failed': 'refused', 'ask': 'refused', 'passed': 'held-t'}.get(c.outcome, 'muted') }}">{{ {"passed": "passed", "failed": "failed", "ask": "ask owner", "skipped": "not reached"}[c.outcome] }}</span><span class="{{ 'muted' if c.outcome == 'skipped' }}">{{ c.name }}{% if c.detail %}: {{ c.detail }}{% endif %}</span></li>
+        {% endfor %}
+      </ul>
+      {% elif p.reasons %}<p class="ruling refused">Refused: {{ why(p.reasons) }}</p>
+      {% elif p.reason %}<p class="ruling refused">{{ why(p.reason) | capitalize if e.kind == "negotiation_aborted" else p.reason }}</p>{% endif %}
+    </div>
+  </li>
+  {% endif %}
+  {% endfor %}
+</ol>
+{% if said %}
+<h2>Messages without a move</h2>
+<ol class="story">
+  {% for m in said %}<li><div class="who">{{ m.by }}<small>{{ m.at[11:19] }} UTC</small></div><blockquote class="note">{{ m.text }}</blockquote></li>
+  {% endfor %}
+</ol>
+{% endif %}
+{% endblock %}

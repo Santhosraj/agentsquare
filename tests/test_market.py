@@ -14,21 +14,21 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
-from agenthaggler.agents.base import Move
-from agenthaggler.agents.llm import render_prompt
-from agenthaggler.agents.scripted import ScriptedBuyer, ScriptedSeller
-from agenthaggler.exchange.identity import KeyPair, sign
-from agenthaggler.exchange.protocol import Confirmation, Envelope, MsgType, Terms, usd_to_micros
-from agenthaggler.market.api import create_market_app
-from agenthaggler.market.client import MarketError, Principal, RefusedError, load_identity
-from agenthaggler.market.config import MarketConfig
-from agenthaggler.market.demo import DEMO_MARKET, Gullible, running_market
-from agenthaggler.market.service import JournalError, MarketService
+from agentsquare.agents.base import Move
+from agentsquare.agents.llm import render_prompt
+from agentsquare.agents.scripted import ScriptedBuyer, ScriptedSeller
+from agentsquare.exchange.identity import KeyPair, sign
+from agentsquare.exchange.protocol import Confirmation, Envelope, MsgType, Terms, usd_to_micros
+from agentsquare.market.api import create_market_app
+from agentsquare.market.client import MarketError, Principal, RefusedError, load_identity
+from agentsquare.market.config import MarketConfig
+from agentsquare.market.demo import DEMO_MARKET, Gullible, running_market
+from agentsquare.market.service import JournalError, MarketService
 
 TOKEN = "operator-token-for-tests"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
 ROOT = Path(__file__).parents[1]
-OPEN_MARKET = ROOT / "agenthaggler" / "market" / "data" / "neighbourhood.yaml"
+OPEN_MARKET = ROOT / "agentsquare" / "market" / "data" / "neighbourhood.yaml"
 EXAMPLES = [*sorted((ROOT / "examples").glob("*.yaml")), OPEN_MARKET]
 URL = "http://testserver"
 
@@ -515,7 +515,7 @@ def test_operator_pages(m):
                               description="<script>alert(1)</script>")  # fmt: skip
     deal = m.deal(lid=lid)["deal_id"]
     m.buyer.dispute(deal, "<img src=x onerror=alert(1)>")
-    home = m.http.get("/").text
+    home = m.http.get(f"/item/{lid}").text  # where a description is shown
     assert "<script>alert" not in home and "&lt;script&gt;" in home
 
     assert "Sign in" in m.http.get("/operator").text

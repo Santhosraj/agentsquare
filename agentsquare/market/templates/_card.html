@@ -1,0 +1,10 @@
+{# One thing on sale, as a card. Needs `lst` and `r` (listing_json). #}
+{% macro price(micros) %}{{ money(micros).removesuffix(".00") }}{% endmacro %}
+{% macro picture(r, big=False) %}{% if r.photos %}<img src="{{ r.photos[0] }}" alt="Photo of {{ r.title }}"{{ "" if big else ' loading=lazy' }}>{% else %}<span class="nophoto">{{ r.title }}</span>{% endif %}{% endmacro %}
+{% macro card(lst, r) %}
+<li><a class="card" href="/item/{{ lst.listing_id }}">
+  <span class="pic">{{ picture(r) }}<b class="ask">{{ price(lst.ask_unit_price_micros) }}</b></span>
+  <span class="name">{{ r.title }}{% if lst.attributes %}, {{ spec.attributes_text(lst.attributes) }}{% endif %}</span>
+  <span class="muted">{{ r.owner }}{% if lst.region %}, {{ lst.region }}{% endif %}{% if spec.quantity_unit != "item" or spec.rented %} · per {{ spec.price_per }}{% elif r.available > 1 %} · {{ r.available }} left{% endif %}</span>
+</a></li>
+{% endmacro %}

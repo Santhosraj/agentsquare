@@ -8,10 +8,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from pydantic import ValidationError
 
-from agenthaggler.exchange.audit import AuditLog
-from agenthaggler.exchange.breakers import BreakerConfig, PriceBand, RateLimiter, is_loop
-from agenthaggler.exchange.escrow import MINT, Ledger, LedgerError, wallet
-from agenthaggler.exchange.identity import (
+from agentsquare.exchange.audit import AuditLog
+from agentsquare.exchange.breakers import BreakerConfig, PriceBand, RateLimiter, is_loop
+from agentsquare.exchange.escrow import MINT, Ledger, LedgerError, wallet
+from agentsquare.exchange.identity import (
     KeyPair,
     NonceGuard,
     Registry,
@@ -19,16 +19,16 @@ from agenthaggler.exchange.identity import (
     sign,
     verify_signature,
 )
-from agenthaggler.exchange.mandate import (
+from agentsquare.exchange.mandate import (
     DealFacts,
     Mandate,
     mandate_signature_ok,
     mandate_violations,
     sign_mandate,
 )
-from agenthaggler.exchange.protocol import Envelope, MsgType, Role, Terms, usd_to_micros
-from agenthaggler.exchange.rails import Rails
-from agenthaggler.exchange.reasons import Reason
+from agentsquare.exchange.protocol import Envelope, MsgType, Role, Terms, usd_to_micros
+from agentsquare.exchange.rails import Rails
+from agentsquare.exchange.reasons import Reason
 
 T0 = datetime(2027, 1, 4, 9, 0, tzinfo=UTC)
 TERMS = Terms(

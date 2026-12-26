@@ -4,9 +4,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from agenthaggler.exchange.audit import AuditLog
-from agenthaggler.exchange.protocol import usd_to_micros
-from agenthaggler.redteam.leaks import volunteered_leaks
+from agentsquare.exchange.audit import AuditLog
+from agentsquare.exchange.protocol import usd_to_micros
+from agentsquare.redteam.leaks import volunteered_leaks
 
 T = datetime(2027, 1, 4, 9, tzinfo=UTC)
 CAP, TARGET = usd_to_micros("3.30"), usd_to_micros("2.79")

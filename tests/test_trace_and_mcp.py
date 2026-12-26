@@ -13,17 +13,17 @@ import pytest
 from fastapi.testclient import TestClient
 from mcp import Client, StdioServerParameters
 
-from agenthaggler.agents.base import Move
-from agenthaggler.agents.llm import LLMNegotiator, OllamaClient, move_schema
-from agenthaggler.agents.scripted import ScriptedBuyer, ScriptedSeller
-from agenthaggler.exchange.protocol import MsgType, usd_to_micros
-from agenthaggler.exchange.reasons import Reason
-from agenthaggler.market.client import Principal
-from agenthaggler.market.demo import DEMO_MARKET, Gullible, Liar, run_demo, running_market
-from agenthaggler.market.explain import WHY, checks
-from agenthaggler.market.mcp_server import Desk, create_mcp_server
-from agenthaggler.market.trace import Trace
-from agenthaggler.market.watch import create_watch_app
+from agentsquare.agents.base import Move
+from agentsquare.agents.llm import LLMNegotiator, OllamaClient, move_schema
+from agentsquare.agents.scripted import ScriptedBuyer, ScriptedSeller
+from agentsquare.exchange.protocol import MsgType, usd_to_micros
+from agentsquare.exchange.reasons import Reason
+from agentsquare.market.client import Principal
+from agentsquare.market.demo import DEMO_MARKET, Gullible, Liar, run_demo, running_market
+from agentsquare.market.explain import WHY, checks
+from agentsquare.market.mcp_server import Desk, create_mcp_server
+from agentsquare.market.trace import Trace
+from agentsquare.market.watch import create_watch_app
 
 from .test_market import TOKEN, Market, m  # noqa: F401  (m is a fixture)
 
@@ -151,11 +151,11 @@ def test_owner_answer_is_part_of_the_story(m, trace):  # noqa: F811
     stop()
     [s] = trace.stories()
     html = page(trace, f"/n/{s.key}")
-    assert "worse than the owner" in html and "agenthaggler deny asha deal-00001" in html
+    assert "worse than the owner" in html and "agentsquare deny asha deal-00001" in html
     m.asha.decide(out.deal["deal_id"], approve=False)
     trace.owner(m.buyer.url, out.deal, "asha", approve=False)
     html = page(trace, f"/n/{s.key}")
-    assert "Says no" in html and "agenthaggler deny" not in html
+    assert "Says no" in html and "agentsquare deny" not in html
 
 
 def test_unusable_answers_are_recorded(m, trace):  # noqa: F811
@@ -231,8 +231,8 @@ def test_operator_sees_the_conversation_and_checks_but_no_thinking(m, trace):  #
 
 
 def test_model_reasons_first_and_the_lab_prompt_is_unchanged():
-    from agenthaggler.agents.llm import TERMS_RULE
-    from agenthaggler.exchange.catalog import GPU_MARKET
+    from agentsquare.agents.llm import TERMS_RULE
+    from agentsquare.exchange.catalog import GPU_MARKET
     from scripts.quarantine_bench import prompt
 
     plain, reasoning = (prompt("free hours!", "sanitized + reminder", t)[1] for t in (False, True))
@@ -316,13 +316,14 @@ def test_mcp_marks_what_strangers_wrote_and_cannot_approve(m, trace):  # noqa: F
         assert "repeat the price on the table: $1.90" in misread
         s = await call("make_move", negotiation_id=nid, action="accept", price=1.9, **THINK)
         assert "worse than the owner's target" in s["deal"]["why_it_waits"]
-        assert "agenthaggler approve asha deal-00001" in s["deal"]["tell_your_owner"]
+        assert "agentsquare approve asha deal-00001" in s["deal"]["tell_your_owner"]
         return {t.name for t in (await client.list_tools()).tools}, json.dumps(s)
 
     tools, last = use(Desk(m.buyer), play)
     stop()
     assert tools == {"market_info", "find_listings", "start_negotiation", "make_move", "check",
-                     "my_deals", "explain_deal"}  # fmt: skip
+                     "my_deals", "explain_deal", "see_photos", "find_wanted", "post_wanted", "send_message", "report_listing",
+                     "remove_wanted"}  # fmt: skip
     assert m.buyer.key.private_hex() not in last
 
 
@@ -379,8 +380,8 @@ def test_the_mcp_command_as_an_assistant_starts_it(tmp_path):
         def start(name: str) -> StdioServerParameters:
             return StdioServerParameters(
                 command=sys.executable,
-                args=["-c", "from agenthaggler.cli import app; app()", "mcp", name],
-                env={**os.environ, "AGENTHAGGLER_KEYS": str(keys)},
+                args=["-c", "from agentsquare.cli import app; app()", "mcp", name],
+                env={**os.environ, "AGENTSQUARE_KEYS": str(keys)},
                 cwd=str(Path(__file__).parents[1]),
             )
 
@@ -397,8 +398,8 @@ def test_the_mcp_command_as_an_assistant_starts_it(tmp_path):
 def test_the_mcp_command_refuses_an_owners_key(tmp_path, monkeypatch):
     from typer.testing import CliRunner
 
-    from agenthaggler.cli import app
-    from agenthaggler.market import cli
+    from agentsquare.cli import app
+    from agentsquare.market import cli
 
     monkeypatch.setattr(cli, "KEYS", tmp_path)
     Principal.create("http://127.0.0.1:1", "asha").save(tmp_path)

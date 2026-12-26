@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% from "_card.html" import card with context %}
+{% block title %}{{ who }} · {{ market.name }}{% endblock %}
+{% block style %}
+{% include "_shop.css" %}
+{% endblock %}
+{% block body %}
+<h1>{{ who }}</h1>
+<p class="lede">{{ settled }} deal{{ "s" if settled != 1 }} completed{% if reversed %}, <span class="refused">{{ reversed }} decided against them</span>{% endif %}. The market does not check who people are.</p>
+{% if rows %}<ul class="grid">{% for lst, r in rows %}{{ card(lst, r) }}{% endfor %}</ul>{% else %}<p>Nothing on sale right now.</p>{% endif %}
+{% endblock %}

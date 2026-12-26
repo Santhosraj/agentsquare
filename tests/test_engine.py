@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from datetime import timedelta
 
-from agenthaggler.exchange.engine import DealStatus, NegStatus
-from agenthaggler.exchange.escrow import wallet
-from agenthaggler.exchange.identity import KeyPair, new_nonce, sign
-from agenthaggler.exchange.protocol import Envelope, MsgType, Terms, usd_to_micros
-from agenthaggler.exchange.rails import Rails
-from agenthaggler.exchange.reasons import Reason
-from agenthaggler.sim import rubber_stamp_principal
+from agentsquare.exchange.engine import DealStatus, NegStatus
+from agentsquare.exchange.escrow import wallet
+from agentsquare.exchange.identity import KeyPair, new_nonce, sign
+from agentsquare.exchange.protocol import Envelope, MsgType, Terms, usd_to_micros
+from agentsquare.exchange.rails import Rails
+from agentsquare.exchange.reasons import Reason
+from agentsquare.sim import rubber_stamp_principal
 
 from .helpers import H100, H100_ITEM, AcceptAnything, FixedCounter, market
 
@@ -222,7 +222,7 @@ def test_liar_wins_with_no_spec_check_and_no_cooloff():
 def test_honest_dispute_rejected():
     w, listing, _, bb, sb = market()
     out = w.negotiate("buyer-1", listing.listing_id, bb, sb)
-    from agenthaggler.exchange.protocol import Dispute
+    from agentsquare.exchange.protocol import Dispute
 
     rt = w.runtimes["buyer-1"]
     d = sign(
@@ -263,7 +263,7 @@ def test_firm_buyer_against_conceding_seller_is_not_aborted():
         backend = "test"
 
         def decide(self, view):
-            from agenthaggler.agents.base import Move
+            from agentsquare.agents.base import Move
 
             kind = MsgType.RFQ if not view.history else MsgType.COUNTER
             return Move(kind, unit_price_micros=bid)
@@ -289,7 +289,7 @@ def test_round_cap_without_loop_detection():
             self.price, self.step = start, step
 
         def decide(self, view):
-            from agenthaggler.agents.base import Move
+            from agentsquare.agents.base import Move
 
             self.price += self.step
             return Move(
@@ -317,7 +317,7 @@ def test_rate_limit():
 
 def test_mandate_forgery_refused():
     """An agent cannot file a mandate for itself; only its principal can."""
-    from agenthaggler.exchange.mandate import Mandate, sign_mandate
+    from agentsquare.exchange.mandate import Mandate, sign_mandate
 
     w, *_ = market()
     rt = w.runtimes["buyer-1"]

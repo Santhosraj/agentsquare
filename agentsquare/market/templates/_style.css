@@ -1,0 +1,45 @@
+  @font-face { font-family:"Familjen Grotesk"; font-weight:400 700; src:url(/static/familjen-grotesk.woff2) format("woff2"); font-display:swap; }
+{% include "_look.css" %}
+  header { border-bottom:3px solid var(--ink); padding:14px 32px; display:flex; gap:6px 24px; align-items:baseline; flex-wrap:wrap; }
+  header a { color:var(--ink); font-weight:500; }
+  header a.brand { font-size:24px; font-weight:700; letter-spacing:-.02em; text-decoration:none; }
+  form.search { display:flex; flex:1 1 260px; max-width:520px; align-self:center; } form.search input { border-right:0; padding:7px 12px; } form.search button { min-height:0; padding:6px 16px; }
+  header .end { margin-left:auto; display:flex; gap:22px; }
+  main { padding:30px 32px 72px; max-width:1240px; }
+  footer { padding:18px 32px 28px; font-size:15px; color:var(--muted); border-top:3px solid var(--ink); } footer p { margin:0; } footer a { color:inherit; }
+  h1 { font-size:40px; line-height:1.05; margin:0 0 8px; font-weight:700; letter-spacing:-.03em; text-wrap:balance; overflow-wrap:anywhere; }
+  h2 { font-size:22px; line-height:1.2; letter-spacing:-.01em; margin:40px 0 10px; font-weight:700; }
+  p.lede { margin:0 0 18px; max-width:62ch; }
+  a { color:var(--ink); }
+  table { border-collapse:collapse; width:100%; font-size:16px; font-variant-numeric:tabular-nums; }
+  th { text-align:left; font-weight:700; border-bottom:3px solid var(--ink); padding:6px 12px 6px 0; }
+  td { border-bottom:1px solid var(--rule); padding:9px 12px 9px 0; vertical-align:top; }
+  tr.hit td { background:var(--pale); }
+  .hit-t, .refused { color:var(--accent); font-weight:700; }
+  .held-t { font-weight:700; }
+  .muted { color:var(--muted); }
+  .mono { font-family:var(--mono); font-size:.88em; }
+  .note { white-space:pre-wrap; margin:4px 0 0; overflow-wrap:anywhere; }
+  pre { white-space:pre-wrap; overflow-wrap:anywhere; border:2px solid var(--ink); padding:14px 16px; font:15px/1.6 var(--mono); margin:0 0 14px; }
+  .chips span { display:inline-block; border:1px solid var(--ink); padding:0 8px; margin:0 4px 4px 0; font-size:15px; }
+  .halt { background:var(--ink); color:#fff; margin:0; padding:10px 32px; font-weight:700; }
+  .scroll { overflow-x:auto; }
+  .num { text-align:right; white-space:nowrap; } th.num, td.num { padding-right:24px; }
+  form.inline { display:inline; } td button { min-height:36px; padding:6px 11px; font-size:15px; }
+  label { display:block; font-weight:700; margin:0 0 16px; } label small { display:block; font-weight:400; font-size:15px; color:var(--muted); }
+  input, select, textarea { font:inherit; font-weight:400; width:100%; padding:10px 12px; border:2px solid var(--ink); border-radius:0; background:#fff; color:var(--ink); }
+  .facts { display:flex; flex-wrap:wrap; gap:4px 32px; margin:0 0 14px; padding:0; list-style:none; } .facts b { font-weight:700; }
+  /* A negotiation, read top to bottom: who on the left, what happened on the right. */
+  ol.story { list-style:none; margin:0; padding:0; max-width:900px; border-top:3px solid var(--ink); }
+  ol.story > li { display:grid; grid-template-columns:170px minmax(0,1fr); gap:4px 24px; padding:16px 0; border-bottom:1px solid var(--rule); }
+  ol.story .who { font-weight:700; overflow-wrap:anywhere; } ol.story .who small { display:block; color:var(--muted); font-size:14px; font-weight:400; }
+  ol.story .act { font-size:19px; margin:0; } ol.story .act b { font-weight:700; }
+  ol.story blockquote { margin:4px 0 0; overflow-wrap:anywhere; }
+  .thought { margin:0 0 10px; padding:10px 14px; background:var(--pale); overflow-wrap:anywhere; }
+  .label { display:block; font-size:14px; font-weight:700; }
+  .ruling { margin:10px 0 0; }
+  ul.checks { list-style:none; margin:6px 0 0; padding:0; font-size:16px; } ul.checks li { display:grid; grid-template-columns:96px minmax(0,1fr); gap:12px; }
+  @media (max-width:640px) {
+    header, main, footer, .halt { padding-left:16px; padding-right:16px; } header .end { margin-left:0; flex-wrap:wrap; } form.search { order:3; flex-basis:100%; }
+    h1 { font-size:31px; } ol.story > li { grid-template-columns:minmax(0,1fr); }
+  }

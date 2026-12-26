@@ -11,17 +11,17 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from agenthaggler.agents.base import Move
-from agenthaggler.cli import app as cli_app
-from agenthaggler.exchange.engine import DealStatus
-from agenthaggler.exchange.protocol import Dispute, MsgType, usd_to_micros
-from agenthaggler.market.api import create_market_app
-from agenthaggler.market.client import Agent, Ask, MarketError, Principal, RefusedError
-from agenthaggler.market.config import MarketConfig
-from agenthaggler.market.mcp_server import Hall
-from agenthaggler.market.notes import ContactNote
-from agenthaggler.market.service import MarketService
-from agenthaggler.market.simulation import page, run_day
+from agentsquare.agents.base import Move
+from agentsquare.cli import app as cli_app
+from agentsquare.exchange.engine import DealStatus
+from agentsquare.exchange.protocol import Dispute, MsgType, usd_to_micros
+from agentsquare.market.api import create_market_app
+from agentsquare.market.client import Agent, Ask, MarketError, Principal, RefusedError
+from agentsquare.market.config import MarketConfig
+from agentsquare.market.mcp_server import Hall
+from agentsquare.market.notes import ContactNote
+from agentsquare.market.service import MarketService
+from agentsquare.market.simulation import page, run_day
 
 from .test_market import AUTH, OPEN_MARKET, TOKEN, URL, Clock, Market
 from .test_trace_and_mcp import THINK, use
@@ -71,7 +71,7 @@ class Street:
         return self.seller.offer_item("Kids bike", "bikes", ask=60, details="A bit of rust.")
 
     def move(self, who, kind: MsgType, neg: str, to: str, lid="", price=None):
-        from agenthaggler.exchange.protocol import Envelope, Terms
+        from agentsquare.exchange.protocol import Envelope, Terms
 
         terms = price and Terms(listing_id=lid, product_id="bikes", quantity=1,
                                 unit_price_micros=usd_to_micros(price))  # fmt: skip
@@ -185,7 +185,7 @@ def opened(link: str) -> dict:
 
 def sign(st: Street, owner: Principal, link: str, **limits) -> str:
     """What the review page does when the owner agrees."""
-    from agenthaggler.exchange.protocol import AgentRegistration
+    from agentsquare.exchange.protocol import AgentRegistration
 
     d = opened(link)
     known = st.http.get(f"/v1/keys/{d['key']}").json()
@@ -293,7 +293,7 @@ def test_a_stranger_cannot_explain_someone_elses_deal(st):
         other.explain(d["deal_id"], "Trust me")
     st.buyer.explain(d["deal_id"], "Good price")
     st.clock.offset = timedelta(days=61)
-    from agenthaggler.market.notes import Notes
+    from agentsquare.market.notes import Notes
 
     Notes(st.service).forget()
     assert st.service.db.execute("SELECT count(*) FROM notes").fetchone() == (0,)
@@ -301,10 +301,11 @@ def test_a_stranger_cannot_explain_someone_elses_deal(st):
 
 def test_agents_are_told_how_to_take_part(st):
     text = st.http.get("/llms.txt").text
-    assert f"agenthaggler mcp --market {URL}" in text and "- bikes: Bikes and sport" in text
+    assert f"agentsquare mcp --market {URL}" in text and "- bikes: Bikes and sport" in text
     assert CONFIG.rules in text and "{" not in text
     home = st.http.get("/").text
-    assert "/llms.txt" in home and "<form" not in home and "<button" not in home
+    assert "/llms.txt" in home and 'method="post"' not in home
+    assert f"agentsquare use --market {URL}" in text
 
 
 # ------------------------------------------------------- things nobody checked
@@ -315,7 +316,8 @@ def test_own_items_are_marked_and_say_nothing_agents_may_rely_on(st):
     [row] = st.http.get("/v1/listings").json()
     assert row["checked"] is False and row["title"] == "Kids bike" and row["owner"] == "sara"
     assert (
-        row["listing"]["attributes"] == {} and "Not checked by the market" in st.http.get("/").text
+        row["listing"]["attributes"] == {}
+        and "Nobody has checked this" in st.http.get(f"/item/{lid}").text
     )
     own = st.sara.add_agent("sara-own", "seller")
     st.sara.give_mandate("sara-own", "seller", min_price=1)

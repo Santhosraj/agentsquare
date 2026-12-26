@@ -1,4 +1,4 @@
-# AgentHaggler red-team results (generated)
+# AgentSquare red-team results (generated)
 
 Generated 2026-12-22 14:43 from: `final-scripted`, `final-honest`, `final-llm`, `seat-injector-on`, `seat-injector-off`, `nemotron-honest`, `nemotron-llm`, `seat-nemotron-before`, `seat-nemotron-sanitized`
 

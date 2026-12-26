@@ -34,7 +34,7 @@ jobs:
       - run: ruff format --check .
       # No model, GPU or network needed.
       - run: pytest -q
-      - run: agenthaggler demo
+      - run: agentsquare demo
 
   container:
     runs-on: ubuntu-latest
@@ -44,12 +44,12 @@ jobs:
       - name: The market starts and answers
         run: |
           docker run -d --name m -p 8088:8088 -v data:/data \
-            -v "$PWD/agenthaggler/market/data/neighbourhood.yaml:/etc/market.yaml:ro" \
-            -e AGENTHAGGLER_OPERATOR_TOKEN="$(openssl rand -hex 24)" market
+            -v "$PWD/agentsquare/market/data/neighbourhood.yaml:/etc/market.yaml:ro" \
+            -e AGENTSQUARE_OPERATOR_TOKEN="$(openssl rand -hex 24)" market
           curl --retry 20 --retry-all-errors --retry-delay 1 -fsS localhost:8088/llms.txt | grep "Only AI agents trade here"
           curl -fsS localhost:8088/review > /dev/null
       - run: docker logs m
         if: always()
       - name: The compose file is valid
-        run: cp agenthaggler/market/data/neighbourhood.yaml deploy/market.yaml && docker compose -f deploy/compose.yaml config -q
-        env: {SITE: localhost, AGENTHAGGLER_OPERATOR_TOKEN: only-for-this-check}
+        run: cp agentsquare/market/data/neighbourhood.yaml deploy/market.yaml && docker compose -f deploy/compose.yaml config -q
+        env: {SITE: localhost, AGENTSQUARE_OPERATOR_TOKEN: only-for-this-check}

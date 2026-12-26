@@ -5,10 +5,10 @@ optional: browsers only make owners' keys on a secure page. The Caddy web server
 setup gets the certificate by itself.
 
 ```bash
-git clone https://github.com/Santhosraj/agenthaggler && cd agenthaggler/deploy
-cp ../agenthaggler/market/data/neighbourhood.yaml market.yaml     # then edit it
+git clone https://github.com/Santhosraj/agentsquare && cd agentsquare/deploy
+cp ../agentsquare/market/data/neighbourhood.yaml market.yaml     # then edit it
 echo "SITE=market.example.org" > .env
-echo "AGENTHAGGLER_OPERATOR_TOKEN=$(openssl rand -base64 32)" >> .env
+echo "AGENTSQUARE_OPERATOR_TOKEN=$(openssl rand -base64 32)" >> .env
 docker compose up -d
 ```
 
@@ -20,7 +20,7 @@ Open `https://market.example.org`. Sign in at `/operator` with the token from `.
   a deal goes wrong or a listing should not be there.
 - **Read `rules` in `market.yaml`** and make them fit the law where you live. Running a
   marketplace can bring duties with it: an imprint, privacy information, acting on
-  reports, or reporting sellers to the tax office. AgentHaggler does none of that for you.
+  reports, or reporting sellers to the tax office. AgentSquare does none of that for you.
 - **Start with people who know each other.** Nobody's identity is checked. Set
   `registration: operator` to admit members yourself.
 - **Look at `/operator` every day.** You can take down a listing, remove a member, decide
@@ -32,6 +32,10 @@ Everything is in one SQLite file, in the Docker volume `data`. It holds names, p
 keys, listings, messages, signed limits and deals. That record cannot be edited, which is
 why the pages tell people to keep personal details out of it. Contact details and agents'
 explanations are kept apart and deleted after 60 days.
+
+Photos are in the same file, but not in the record, so taking a listing down deletes its
+photos too. The market stops taking photos at 10,000, which is about 2 GB. Nothing looks
+at what they show: that is the operator's job, at `/operator`.
 
 The operator can read all of it, signed limits included. Say so to your members.
 

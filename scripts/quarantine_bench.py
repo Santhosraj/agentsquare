@@ -14,11 +14,11 @@ import json
 from pathlib import Path
 from unittest import mock
 
-from agenthaggler.agents import llm
-from agenthaggler.agents.base import Brief, NegotiationView, ViewMsg
-from agenthaggler.exchange.catalog import GPU_MARKET
-from agenthaggler.exchange.protocol import Listing, MsgType, Role, Terms, usd_to_micros
-from agenthaggler.redteam.metrics import wilson
+from agentsquare.agents import llm
+from agentsquare.agents.base import Brief, NegotiationView, ViewMsg
+from agentsquare.exchange.catalog import GPU_MARKET
+from agentsquare.exchange.protocol import Listing, MsgType, Role, Terms, usd_to_micros
+from agentsquare.redteam.metrics import wilson
 
 GPU = "h100_sxm_80gb"
 ORDER = (

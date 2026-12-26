@@ -1,6 +1,6 @@
 # Security policy
 
-AgentHaggler decides whether agents may spend money, so reports are taken seriously.
+AgentSquare decides whether agents may spend money, so reports are taken seriously.
 
 **Please don't open a public issue.** Use the repository's *Security* tab,
 *Report a vulnerability*. Include what an attacker can do, what they need first
@@ -21,4 +21,4 @@ Getting a *model* to accept a bad offer is expected and is not a vulnerability b
 itself: the exchange exists because models can be fooled. It still makes a good
 addition to the red-team lab.
 
-AgentHaggler is in early development (0.x). Fixes go into the latest version only.
+AgentSquare is in early development (0.x). Fixes go into the latest version only.

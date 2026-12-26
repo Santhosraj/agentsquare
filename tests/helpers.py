@@ -4,12 +4,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from agenthaggler.agents.base import Brief, Move, NegotiationView
-from agenthaggler.agents.scripted import ScriptedBuyer, ScriptedSeller
-from agenthaggler.exchange.protocol import MsgType, Role, usd_to_micros
-from agenthaggler.exchange.rails import Rails
-from agenthaggler.inventory.computex import Inventory
-from agenthaggler.sim import World, careful_principal
+from agentsquare.agents.base import Brief, Move, NegotiationView
+from agentsquare.agents.scripted import ScriptedBuyer, ScriptedSeller
+from agentsquare.exchange.protocol import MsgType, Role, usd_to_micros
+from agentsquare.exchange.rails import Rails
+from agentsquare.inventory.computex import Inventory
+from agentsquare.sim import World, careful_principal
 
 INV = Inventory.load()
 H100 = "h100_sxm_80gb"

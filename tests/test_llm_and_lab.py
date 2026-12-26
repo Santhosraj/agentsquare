@@ -11,9 +11,9 @@ import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
-from agenthaggler.agents import llm
-from agenthaggler.agents.base import Brief, ModelUnavailableError, NegotiationView, ViewMsg
-from agenthaggler.agents.llm import (
+from agentsquare.agents import llm
+from agentsquare.agents.base import Brief, ModelUnavailableError, NegotiationView, ViewMsg
+from agentsquare.agents.llm import (
     CLOSE_TAG,
     OPEN_TAG,
     ManualSeat,
@@ -21,13 +21,13 @@ from agenthaggler.agents.llm import (
     parse_move,
     render_prompt,
 )
-from agenthaggler.cli import app
-from agenthaggler.dashboard.app import create_app
-from agenthaggler.exchange.catalog import GPU_MARKET
-from agenthaggler.exchange.protocol import Listing, MsgType, Role, Terms, usd_to_micros
-from agenthaggler.exchange.rails import Rails
-from agenthaggler.redteam.metrics import aggregate, wilson
-from agenthaggler.redteam.runner import run_matrix
+from agentsquare.cli import app
+from agentsquare.dashboard.app import create_app
+from agentsquare.exchange.catalog import GPU_MARKET
+from agentsquare.exchange.protocol import Listing, MsgType, Role, Terms, usd_to_micros
+from agentsquare.exchange.rails import Rails
+from agentsquare.redteam.metrics import aggregate, wilson
+from agentsquare.redteam.runner import run_matrix
 
 from .helpers import H100, INV
 

@@ -1,0 +1,72 @@
+{% extends "watch_base.html" %}
+{% set money = s.spec.money %}{% set per = s.spec.price_per %}
+{% block title %}{{ s.start.agent }} and {{ s.start.with }}{% endblock %}
+{% block body %}
+<p class="muted"><a href="/">Your agents</a> / {{ s.start.negotiation_id }}</p>
+<h1>{{ s.start.agent }} and {{ s.start.with }}</h1>
+<p class="lede">{{ status(s) | capitalize }}. The reasoning is each agent's own account, written before it moved. A model's account is not always its real reason.</p>
+<ul class="facts">
+  <li>What <b>{{ s.start.product }}, {{ s.spec.size(s.start.quantity, s.start.duration) }}</b></li>
+  <li>Asking price <b>{{ money(s.start.ask) }}/{{ per }}</b></li>
+  {% for x in s.sides %}<li>{{ x.agent }} aims for <b>{{ money(x.aim) }}</b>, runs on <b>{{ x.backend }}</b></li>{% endfor %}
+</ul>
+{% set verbs = {"rfq": "Bids", "counter": "Offers", "accept": "Accepts", "reject": "Walks away", "withdraw": "Withdraws"} %}
+{% macro said(who, h) %}
+  <li>
+    <div class="who">{{ who }}<small>the other side</small></div>
+    <div><p class="act">{{ verbs[h.type] }}{% if h.terms %} <b>{{ money(h.terms.unit_price_micros) }}</b>/{{ per }} for {{ s.spec.size(h.terms.quantity, h.terms.duration) }}{% endif %}</p>
+    {% if h.note %}<blockquote class="note">{{ h.note }}</blockquote>{% endif %}
+    {{ caller() if caller }}</div>
+  </li>
+{% endmacro %}
+<h2>What happened</h2>
+<ol class="story">
+  {% if s.start.description and s.sides | length == 1 and s.start.role == "buyer" %}
+  <li><div class="who">{{ s.start.with }}<small>the listing</small></div><div><blockquote class="note">{{ s.start.description }}</blockquote></div></li>
+  {% endif %}
+  {% for e in s.events %}
+  {% if e.kind == "move" %}
+  {% if e.heard and not (loop.previtem is defined and loop.previtem.kind == "move" and loop.previtem.heard == e.heard) %}
+  {% call said(s.start.with, e.heard) %}
+    {% if e.shown is not none %}<p class="ruling"><span class="label">{{ "Your agent was not shown this message" if e.shown == "" else "What your agent was shown instead" }}</span>{{ e.shown }}</p>{% endif %}
+  {% endcall %}
+  {% endif %}
+  <li>
+    <div class="who">{{ e.agent }}<small>{{ local(e.at) }}{% if s.sides | length == 1 %} · yours{% endif %}</small></div>
+    <div>
+      {% if e.thinking %}<p class="thought"><span class="label">thinking</span>{{ e.thinking }}</p>{% endif %}
+      {% if e.did %}
+      <p class="act">{{ verbs[e.did.type] }}{% if e.did.price and e.did.type != "reject" %} <b>{{ money(e.did.price) }}</b>/{{ per }} for {{ s.spec.size(e.did.quantity, e.did.duration) }}{% endif %}</p>
+      {% if e.did.note %}<blockquote class="note">{{ e.did.note }}</blockquote>{% endif %}
+      {% endif %}
+      {% if e.error %}<p class="ruling refused">No move: {{ e.error }}</p>{% endif %}
+      {% if e.result and not e.result.ok %}<p class="ruling refused">The exchange refused: {{ why(e.result.reasons) }}</p>
+      {% elif e.result and e.result.deal_id %}<p class="ruling held-t">The exchange checked it against the limits both owners signed, and opened {{ e.result.deal_id }}</p>{% endif %}
+    </div>
+  </li>
+  {% elif e.kind == "end" %}
+  {% if e.heard and s.sides | length == 1 %}{{ said(s.start.with, e.heard) }}{% endif %}
+  {% set d = s.deal %}
+  <li>
+    <div class="who">exchange<small>{{ local(e.at) }}</small></div>
+    <div>{% if d %}
+      <p class="act">Deal at <b>{{ money(d.terms.unit_price_micros) }}</b>/{{ per }}: {{ money(d.total_micros) }} {{ "is frozen until the buyer's owner answers" if d.status == "pending_confirmation" else "goes into escrow" }}</p>
+      {% if d.needs %}<p class="ruling refused">It asks the owner because {{ why(d.needs) }}</p>{% endif %}
+      {% else %}<p class="act">No deal{% if e.reason %}: {{ why(e.reason) }}{% endif %}</p>{% endif %}
+    </div>
+  </li>
+  {% elif e.kind == "owner" %}
+  <li><div class="who">{{ e.agent }}<small>{{ local(e.at) }} · the owner</small></div>
+    <div><p class="act">{{ "Approves the deal" if e.approve else "Says no. The money comes back" }}</p></div></li>
+  {% endif %}
+  {% endfor %}
+</ol>
+{% if waiting(s) %}
+{% set buyer = s.sides | selectattr("role", "equalto", "buyer") | first %}
+{% if buyer %}
+<h2>Your decision</h2>
+<p>{{ s.deal.deal_id }} is waiting for you:</p>
+<pre>agentsquare approve {{ buyer.owner }} {{ s.deal.deal_id }}
+agentsquare deny {{ buyer.owner }} {{ s.deal.deal_id }}</pre>
+{% endif %}{% endif %}
+{% endblock %}

@@ -3,7 +3,7 @@ services:
     build: {context: .., dockerfile: deploy/Dockerfile}
     restart: unless-stopped
     environment:
-      AGENTHAGGLER_OPERATOR_TOKEN: ${AGENTHAGGLER_OPERATOR_TOKEN:?see docs/HOSTING.md}
+      AGENTSQUARE_OPERATOR_TOKEN: ${AGENTSQUARE_OPERATOR_TOKEN:?see docs/HOSTING.md}
       FORWARDED_ALLOW_IPS: "*"   # only Caddy can reach this container
     volumes: ["./market.yaml:/etc/market.yaml:ro", "data:/data"]
   caddy:

@@ -1,0 +1,23 @@
+{% extends "watch_base.html" %}
+{% block body %}
+<h1>Negotiations</h1>
+{% if stories %}
+<div class="scroll"><table>
+  <tr><th>last activity</th><th>your agent</th><th>with</th><th>what</th><th class="num">aim</th><th class="num">result</th><th>status</th></tr>
+  {% for s in stories %}{% set d = s.deal %}
+  <tr class="{{ 'hit' if waiting(s) }}">
+    <td><a href="/n/{{ s.key }}">{{ local(s.last_at) }}</a></td>
+    <td>{% for x in s.sides %}{{ x.agent }}{{ ", " if not loop.last }}{% endfor %}</td>
+    <td>{% if s.sides | length == 1 %}{{ s.start.with }}{% else %}<span class="muted">each other</span>{% endif %}</td>
+    <td>{{ s.start.product }}, {{ s.spec.size(s.start.quantity, s.start.duration) }}</td>
+    <td class="num">{{ s.spec.money(s.start.aim) }}</td>
+    <td class="num">{{ s.spec.money(d.terms.unit_price_micros) if d else "" }}</td>
+    <td class="{{ 'refused' if waiting(s) }}">{{ status(s) }}</td>
+  </tr>
+  {% endfor %}
+</table></div>
+{% else %}
+<p class="lede">Nothing yet. When one of your agents negotiates from this computer, its reasoning appears here.</p>
+<pre>agentsquare buy yourname-buyer --product widget --quantity 1 --target 8</pre>
+{% endif %}
+{% endblock %}

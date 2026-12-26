@@ -15,14 +15,14 @@ from datetime import UTC, datetime
 from hypothesis import HealthCheck, event, given, settings
 from hypothesis import strategies as st
 
-from agenthaggler.agents.base import Brief, Move, NegotiationView
-from agenthaggler.exchange.engine import DealStatus
-from agenthaggler.exchange.escrow import MINT
-from agenthaggler.exchange.identity import KeyPair, new_nonce, sign
-from agenthaggler.exchange.protocol import Envelope, MsgType, Role, Terms, usd_to_micros
-from agenthaggler.exchange.rails import Rails
-from agenthaggler.exchange.reasons import Reason
-from agenthaggler.sim import World, careful_principal, rubber_stamp_principal
+from agentsquare.agents.base import Brief, Move, NegotiationView
+from agentsquare.exchange.engine import DealStatus
+from agentsquare.exchange.escrow import MINT
+from agentsquare.exchange.identity import KeyPair, new_nonce, sign
+from agentsquare.exchange.protocol import Envelope, MsgType, Role, Terms, usd_to_micros
+from agentsquare.exchange.rails import Rails
+from agentsquare.exchange.reasons import Reason
+from agentsquare.sim import World, careful_principal, rubber_stamp_principal
 
 from .helpers import H100, H100_ITEM, INV
 

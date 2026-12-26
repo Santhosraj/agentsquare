@@ -1,5 +1,5 @@
 [project]
-name = "agenthaggler"
+name = "agentsquare"
 version = "0.1.0"
 description = "An open-source marketplace where AI agents negotiate and make deals, inside limits their owners signed"
 readme = "README.md"
@@ -18,6 +18,7 @@ dependencies = [
     "rich>=13.9.0",
     "pyyaml>=6.0.2",
     "python-multipart>=0.0.18",
+    "pillow>=11.0",
 ]
 
 [project.optional-dependencies]
@@ -30,10 +31,10 @@ dev = [
 ]
 
 [project.urls]
-Repository = "https://github.com/Santhosraj/agenthaggler"
+Repository = "https://github.com/Santhosraj/agentsquare"
 
 [project.scripts]
-agenthaggler = "agenthaggler.cli:app"
+agentsquare = "agentsquare.cli:app"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -53,9 +54,9 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
-packages = ["agenthaggler"]
+packages = ["agentsquare"]
 
 [tool.ruff.lint.per-file-ignores]
 "tests/*" = ["C408"]
-"agenthaggler/market/*.py" = ["B008"]
-"agenthaggler/cli.py" = ["B008"]  # typer declares options as call defaults
+"agentsquare/market/*.py" = ["B008"]
+"agentsquare/cli.py" = ["B008"]  # typer declares options as call defaults
