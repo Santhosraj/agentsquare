@@ -160,7 +160,9 @@ def test_restart_replays_to_the_same_state(m):
     assert m.deal(neg="n2", lid=next(iter(after.listings)))["ok"]
 
 
-def test_a_changed_database_is_noticed(m):
+def test_a_changed_database_is_noticed(m, pytestconfig):
+    if pytestconfig.getoption("--compact"):
+        pytest.skip("compact markets read old entries again only after an update")
     m.deal()
     m.service.close()
     db = sqlite3.connect(m.db)

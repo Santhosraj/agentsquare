@@ -12,11 +12,14 @@ that would rewrite history, stops the server instead of going unnoticed.
 
 Unauthenticated traffic never reaches the journal: signatures, replays and rate
 limits are checked first (`precheck`), so a stranger cannot fill the disk.
+
+With `compact`, a start replays only the newest part of the journal (see compact.py).
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
 import threading
 from collections.abc import Callable
@@ -24,6 +27,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from ..exchange.audit import GENESIS
 from ..exchange.breakers import BreakerConfig, RateLimiter
 from ..exchange.catalog import Catalog
 from ..exchange.engine import Exchange, Result
@@ -41,6 +45,7 @@ from ..exchange.protocol import (
     SignedMessage,
 )
 from ..exchange.reasons import Reason
+from .compact import Checkpoints, StoredAuditLog
 from .config import MarketConfig, StockCfg
 
 # Signed commands: kind -> (message type, engine method, signed by the principal?)
@@ -57,6 +62,8 @@ SIGNED: dict[str, tuple[type[SignedMessage], str, bool]] = {
     "dispute_by_owner": (Dispute, "dispute_by_owner", True),
 }
 
+SAVE_EVERY = 250  # commands between two saved states, on compact hosts
+
 
 class JournalError(RuntimeError):
     """The journal does not replay to the state it recorded."""
@@ -64,22 +71,46 @@ class JournalError(RuntimeError):
 
 class MarketService:
     def __init__(
-        self, db: Path | str, config: MarketConfig, now: Callable[[], datetime] | None = None
+        self,
+        db: Any,
+        config: MarketConfig,
+        now: Callable[[], datetime] | None = None,
+        *,
+        compact: bool = False,
+        at_once: int | None = None,
     ) -> None:
+        """`db`: a file, or anything with sqlite3's `execute`. `at_once`: with `compact`,
+        the most journal entries to replay in one go. Then `ready` can be false, and
+        `catch_up()` goes on."""
         self.lock = threading.RLock()
         self.intake = RateLimiter(BreakerConfig())
         self.wall = now or (lambda: datetime.now(UTC))
-        self.db = sqlite3.connect(str(db), check_same_thread=False, isolation_level=None)
-        self.db.execute("PRAGMA journal_mode=WAL")
-        self.db.execute("PRAGMA synchronous=FULL")
+        if isinstance(db, (str, Path)):
+            db = sqlite3.connect(str(db), check_same_thread=False, isolation_level=None)
+            db.execute("PRAGMA journal_mode=WAL")
+            db.execute("PRAGMA synchronous=FULL")
+        self.db = db
         self.db.execute(
             "CREATE TABLE IF NOT EXISTS journal ("
             "seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, kind TEXT NOT NULL, "
             "body TEXT NOT NULL, head TEXT NOT NULL)"
         )
-        self._rebuild()
-        if self.config != config:
-            self.run("configure", config.model_dump(mode="json"))
+        self.saved = Checkpoints(self.db) if compact else None
+        self.wanted_config, self.at_once = config, at_once
+        self._rebuild(at_once)
+        self._configure()
+
+    def _configure(self) -> None:
+        if self.ready and self.config != self.wanted_config:
+            self.run("configure", self.wanted_config.model_dump(mode="json"))
+
+    def catch_up(self) -> bool:
+        """Replay the next part of the journal. True when the market can open."""
+        with self.lock:
+            if not self.ready:
+                self._replay(self.at_once)
+                self._configure()
+            return self.ready
 
     def close(self) -> None:
         with self.lock:
@@ -87,13 +118,23 @@ class MarketService:
 
     # ---------------------------------------------------------------- journal
 
-    def _rebuild(self) -> None:
+    def _rebuild(self, at_once: int | None = None) -> None:
         self.config: MarketConfig | None = None
         self.stock: dict[str, StockCfg] = {}  # added while running
         self._now = datetime.min.replace(tzinfo=UTC)
         self.version = 0  # goes up with every command, so readers can wait for change
+        self.saved_at = 0
         self.exchange = Exchange(Catalog(), clock=lambda: self._now, operator_arbitration=True)
-        rows = self.db.execute("SELECT seq, ts, kind, body, head FROM journal ORDER BY seq")
+        if self.saved:
+            self._load()
+        self._replay(at_once)
+
+    def _replay(self, most: int | None = None) -> None:
+        done = 0
+        rows = self.db.execute(
+            "SELECT seq, ts, kind, body, head FROM journal WHERE seq > ? ORDER BY seq LIMIT ?",
+            (self.version, -1 if most is None else most),
+        )
         for seq, ts, kind, body, head in rows:
             self._now = datetime.fromisoformat(ts)
             self._apply(kind, json.loads(body))
@@ -103,11 +144,58 @@ class MarketService:
                     "The database was changed outside AgentSquare, or this version of AgentSquare "
                     "decides differently from the one that wrote it."
                 )
+            self._store_audit()
             self.version = seq
+            done += 1
+        self.ready = most is None or done < most
+        if self.ready:
+            self._audit_ends_here()
+        if self.saved and self.version - self.saved_at >= SAVE_EVERY:
+            self._save()
+
+    # -------------------------------------------------- compact hosts (compact.py)
+
+    def _load(self) -> None:
+        assert self.saved
+        found = self.saved.load()
+        count, head = 0, GENESIS
+        if found:  # does the journal still say the same at that place?
+            at = self.db.execute("SELECT head FROM journal WHERE seq = ?", (found[0],)).fetchone()
+            if at is None or at[0] != found[1]["audit"][1]:
+                found = None
+        if found:
+            self.version, state = found
+            self.saved_at = self.version
+            self.config, self.stock, self._now = state["config"], state["stock"], state["now"]
+            vars(self.exchange).update(state["exchange"])
+            count, head = state["audit"]
+        self.exchange.audit = StoredAuditLog(self.db, count, head)
+
+    def _save(self) -> None:
+        assert self.saved
+        log = self.exchange.audit
+        # The clock is ours, and the audit log is in the database already.
+        kept = {k: v for k, v in vars(self.exchange).items() if k not in ("clock", "audit")}
+        state = {"config": self.config, "stock": self.stock, "now": self._now,
+                 "exchange": kept, "audit": (len(log), log.head)}  # fmt: skip
+        self.saved.save(self.version, state)
+        self.saved_at = self.version
+
+    def _store_audit(self) -> None:
+        if isinstance(self.exchange.audit, StoredAuditLog):
+            self.exchange.audit.store()
+
+    def _audit_ends_here(self) -> None:
+        if isinstance(self.exchange.audit, StoredAuditLog):
+            self.exchange.audit.drop_after()
+
+    # ---------------------------------------------------------------- commands
 
     def run(self, kind: str, body: dict[str, Any]) -> Result:
         """Apply one command and make it durable before returning."""
         with self.lock:
+            if not self.ready:
+                raise JournalError("the market is still reading its record")
             # Never step back, even if the wall clock does.
             self._now = max(self._now, self.wall())
             try:
@@ -116,11 +204,19 @@ class MarketService:
                     "INSERT INTO journal (ts, kind, body, head) VALUES (?, ?, ?, ?)",
                     (self._now.isoformat(), kind, json.dumps(body), self.exchange.audit.head),
                 )
+                self._store_audit()
             except Exception:
                 # Memory may be ahead of the disk. The disk is the truth.
                 self._rebuild()
                 raise
             self.version += 1
+            # The state grows, so a big market saves it less often.
+            if self.saved and self.version - self.saved_at >= max(SAVE_EVERY, self.version // 20):
+                try:
+                    self._save()
+                except Exception:  # the command is done and stored, only the next start is slower
+                    self.saved_at = self.version
+                    logging.getLogger(__name__).exception("could not save the state")
             return result
 
     def _apply(self, kind: str, body: dict[str, Any]) -> Result:

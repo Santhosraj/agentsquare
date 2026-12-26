@@ -1,0 +1,14 @@
+{
+  "name": "agentsquare",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-25",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {"directory": "public"},
+  // LISTED "1" lets search engines list the market. Each ROOM is a market of its own, so
+  // another name gives you an empty one to try things in.
+  "vars": {"LISTED": "0", "ROOM": "market"},
+  "durable_objects": {
+    "bindings": [{"name": "MARKET", "class_name": "Market", "script_name": "agentsquare-market"}]
+  }
+}

@@ -12,6 +12,7 @@ import hashlib
 import json
 from dataclasses import asdict, dataclass
 from datetime import datetime
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -66,6 +67,18 @@ class AuditLog:
     @property
     def head(self) -> str:
         return self.entries[-1].hash if self.entries else GENESIS
+
+    def __len__(self) -> int:
+        return len(self.entries)
+
+    def part(self, after: int, limit: int) -> list[AuditEntry]:
+        return self.entries[after : after + limit]
+
+    def refusals(self, limit: int) -> list[AuditEntry]:
+        """What the exchange said no to, newest first."""
+        no = (e for e in reversed(self.entries)
+              if "refused" in e.kind or e.kind == "negotiation_aborted")  # fmt: skip
+        return list(islice(no, limit))
 
     def append(self, kind: str, actor: str, payload: dict[str, Any], ts: datetime) -> AuditEntry:
         # Round-trip through JSON so the stored payload is exactly what was hashed.

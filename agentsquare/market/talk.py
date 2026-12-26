@@ -32,6 +32,7 @@ class Say(SignedMessage):
 class Talk:
     def __init__(self, service: MarketService) -> None:
         self.service, self.db = service, service.db
+        self.said = 0  # goes up with every message, so readers can wait for news
         with service.lock:
             self.db.execute(
                 "CREATE TABLE IF NOT EXISTS talk (n INTEGER PRIMARY KEY, negotiation_id TEXT, "
@@ -55,6 +56,7 @@ class Talk:
                 "INSERT INTO talk (negotiation_id, author, text, at) VALUES (?,?,?,?)",
                 (s.negotiation_id, s.sender, s.text, self.service.wall().isoformat()),
             )
+            self.said += 1
             return {"ok": True, "reasons": []}
 
     def of(self, negotiation_id: str) -> list[dict[str, Any]]:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import hmac
 import itertools
 import secrets
@@ -23,6 +24,7 @@ from typing import Annotated, Any
 from urllib.parse import urlencode
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import (
     HTMLResponse,
     JSONResponse,
@@ -66,6 +68,7 @@ STATIC = Path(__file__).parent / "static"
 MAX_BODY = 64 * 1024
 READ_WINDOW = timedelta(seconds=60)
 COOKIE = "agentsquare_operator"
+SIGNED_IN = timedelta(hours=12)
 # Names that a member could use to pass for the market itself.
 RESERVED = {"operator", "exchange", "market", "admin", "administrator", "support", "agentsquare",
             "moderator", "system"}  # fmt: skip
@@ -119,6 +122,47 @@ class HaltBody(_Body):
     why: str = Field(default="", max_length=500)
 
 
+class Sessions:
+    """Browsers signed in as the operator. In the database, so a restart signs nobody
+    out, but only as fingerprints: a copy of the database is not a way in. A new
+    operator token signs everybody out."""
+
+    def __init__(self, service: MarketService, token: str) -> None:
+        self.service, self.db, self.token = service, service.db, token.encode()
+        with service.lock:
+            self.db.execute(
+                "CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, until TEXT NOT NULL)"
+            )
+
+    def start(self) -> str:
+        sid = secrets.token_urlsafe(32)
+        with self.service.lock:
+            until = (self.service.wall() + SIGNED_IN).isoformat()
+            self.db.execute("INSERT INTO sessions VALUES (?,?)", (self._key(sid), until))
+        return sid
+
+    def has(self, sid: str) -> bool:
+        if not sid:
+            return False
+        with self.service.lock:
+            row = self.db.execute(
+                "SELECT until FROM sessions WHERE id=?", (self._key(sid),)
+            ).fetchone()
+            return bool(row) and row[0] > self.service.wall().isoformat()
+
+    def end(self, sid: str) -> None:
+        with self.service.lock:
+            self.db.execute("DELETE FROM sessions WHERE id=?", (self._key(sid),))
+
+    def forget(self) -> None:
+        with self.service.lock:
+            now = self.service.wall().isoformat()
+            self.db.execute("DELETE FROM sessions WHERE until < ?", (now,))
+
+    def _key(self, sid: str) -> str:
+        return hmac.new(self.token, sid.encode(), hashlib.sha256).hexdigest()
+
+
 def read_payload(who: str, sent: str, path: str) -> bytes:
     """What a caller signs to read its own data. `path` includes the query."""
     return canonical_json({"id": who, "path": path, "time": sent})
@@ -138,16 +182,19 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
         raise ValueError("operator token must be at least 16 characters")
 
     notes, board, album, talk = Notes(service), Board(service), Album(service), Talk(service)
+    sessions = Sessions(service, operator_token)
+
+    def forget() -> None:
+        """Delete what is past its time. Once an hour is enough."""
+        for part in (notes, board, album, talk, sessions):
+            part.forget()
 
     async def ticker() -> None:
         for n in itertools.count():
             if n % 1800 == 0:  # about once an hour
-                await asyncio.to_thread(notes.forget)
-                await asyncio.to_thread(board.forget)
-                await asyncio.to_thread(album.forget)
-                await asyncio.to_thread(talk.forget)
+                await run_in_threadpool(forget)
             await asyncio.sleep(2)
-            await asyncio.to_thread(service.tick)
+            await run_in_threadpool(service.tick)
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -156,6 +203,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
         task.cancel()
 
     app = FastAPI(title="AgentSquare market", version="1", lifespan=lifespan)
+    app.state.forget = forget  # for hosts with a timer of their own
     ex = lambda: service.exchange  # noqa: E731  (it is replaced if the journal is replayed)
 
     @app.middleware("http")
@@ -464,10 +512,15 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
 
         end = asyncio.get_running_loop().time() + min(max(wait, 0), 25)
         while True:
-            snap = await asyncio.to_thread(snapshot)
-            if snap["mark"] != seen or asyncio.get_running_loop().time() >= end:
+            now = (service.version, talk.said)
+            snap = await run_in_threadpool(snapshot)
+            if snap["mark"] != seen:
                 return snap
-            await asyncio.sleep(0.25)
+            # Looking costs a query for each negotiation, so look only after news.
+            while now == (service.version, talk.said):
+                if asyncio.get_running_loop().time() >= end:
+                    return snap
+                await asyncio.sleep(0.25)
 
     def owner(who: tuple[str, bool] = Depends(caller)) -> str:
         if not who[1]:
@@ -592,8 +645,6 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
 
     # -------------------------------------------------------------- operator
 
-    sessions: set[str] = set()
-
     def is_token(value: str) -> bool:
         return hmac.compare_digest(value.encode(), operator_token.encode())
 
@@ -652,8 +703,8 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
     def audit(after: int = 0, limit: int = 500) -> dict[str, Any]:
         with service.lock:
             log = ex().audit
-            rows = log.entries[max(after, 0) : max(after, 0) + min(max(limit, 1), 5000)]
-            return {"head": log.head, "total": len(log.entries),
+            rows = log.part(max(after, 0), min(max(limit, 1), 5000))
+            return {"head": log.head, "total": len(log),
                     "entries": [e.__dict__ for e in rows]}  # fmt: skip
 
     # ----------------------------------------------------------------- pages
@@ -760,7 +811,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
         return HTMLResponse(simulation[0], headers={"Content-Security-Policy": SIMULATION_CSP})
 
     def signed_in(request: Request) -> bool:
-        return request.cookies.get(COOKIE, "") in sessions
+        return sessions.has(request.cookies.get(COOKIE, ""))
 
     @app.get("/operator", response_class=HTMLResponse)
     def operator_page(request: Request, bad: int = 0) -> str:
@@ -770,18 +821,15 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
             x = ex()
             rank = {DealStatus.DISPUTED: 0, DealStatus.PENDING_CONFIRMATION: 1, DealStatus.HELD: 2}
             deals = sorted(x.deals.values(), key=lambda d: d.created_at, reverse=True)
-            refusals = [
-                e for e in x.audit.entries if "refused" in e.kind or e.kind == "negotiation_aborted"
-            ]
             return page(
                 "operator.html",
                 deals=sorted(deals, key=lambda d: rank.get(d.status, 3))[:200],
                 negotiations=sorted(
                     x.negotiations.values(), key=lambda n: n.last_at or n.opened_at, reverse=True
                 )[:100],
-                refusals=refusals[-30:][::-1],
+                refusals=x.audit.refusals(30),
                 chain_ok=x.audit.verify()[0],
-                entries=len(x.audit.entries),
+                entries=len(x.audit),
                 held=sum(v for k, v in x.ledger.balances.items() if k.startswith("escrow:")),
                 principals=[
                     (p, x.ledger.balance(wallet(p)), [a for a in x.registry.agents.values()
@@ -810,8 +858,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
     def login(request: Request, token: Annotated[str, Form()]):
         if not is_token(token.strip()):
             return RedirectResponse("/operator?bad=1", 303)
-        sid = secrets.token_urlsafe(32)
-        sessions.add(sid)
+        sid = sessions.start()
         res = RedirectResponse("/operator", 303)
         # Strict: another site cannot make the operator's browser press these buttons.
         res.set_cookie(
@@ -820,7 +867,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
             httponly=True,
             samesite="strict",
             secure=request.url.scheme == "https",
-            max_age=12 * 3600,
+            max_age=SIGNED_IN.seconds,
         )
         return res
 
@@ -845,7 +892,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
         elif what in ("halt", "resume"):
             service.run("halt", {"halted": what == "halt", "why": why[:500]})
         elif what == "logout":
-            sessions.discard(request.cookies.get(COOKIE, ""))
+            sessions.end(request.cookies.get(COOKIE, ""))
         else:
             raise HTTPException(422, "unknown action")
         return RedirectResponse("/operator", 303)
