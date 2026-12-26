@@ -1,6 +1,7 @@
 """agenthaggler -- command line.
 
-agenthaggler demo                                                  watch agents trade
+agenthaggler simulate                                              watch a market day
+agenthaggler demo                                                  the same over a real server
 agenthaggler market init / serve                                   run your own market
 agenthaggler join / agent add / mandate / buy / sell               take part in one
 

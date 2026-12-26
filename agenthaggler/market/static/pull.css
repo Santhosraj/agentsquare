@@ -1,0 +1,25 @@
+/* The pull: a buyer in blue and a seller in red push their prices towards each
+   other. The black wall is the limit that the buyer's owner signed. */
+.pull { position:relative; overflow:hidden; background:#fff; color:#fff; min-height:112px; container-type:size; font-variant-numeric:tabular-nums; }
+.pull .side { position:absolute; top:0; bottom:0; transition:width .6s cubic-bezier(.2,.8,.2,1); }
+.pull .b { left:0; background:var(--buyer); } .pull .s { right:0; background:var(--seller); text-align:right; }
+.pull .side > div { position:absolute; top:clamp(8px,4cqh,22px); display:grid; white-space:nowrap; line-height:1.25; }
+.pull .b > div { right:clamp(8px,1.4cqw,20px); justify-items:end; } .pull .s > div { left:clamp(8px,1.4cqw,20px); justify-items:start; }
+.pull b { font-size:clamp(28px,min(8.4cqw,30cqh),128px); line-height:.95; letter-spacing:-.04em; font-weight:700; }
+.pull .who { font-size:clamp(13px,min(1.4cqw,13cqh),17px); font-weight:500; }
+/* the lines start under the prices, so they never cross a number */
+.pull .line { position:absolute; bottom:0; top:calc(clamp(8px,4cqh,22px) + clamp(28px,min(8.4cqw,30cqh),128px) + 30px); width:0; border-left:3px dashed var(--ink); }
+.pull .line.wall { border-left:10px solid var(--ink); margin-left:-5px; }
+.pull .line span { position:absolute; bottom:12px; left:8px; background:var(--ink); color:#fff; padding:2px 8px; font-size:14px; font-weight:700; white-space:nowrap; }
+.pull .line.wall span { left:0; } .pull .line.flip span { left:auto; right:8px; } .pull .line.wall.flip span { right:0; }
+.pull .say { position:absolute; bottom:54px; max-width:min(44ch,46%); background:#fff; color:var(--ink); border:3px solid var(--ink); padding:10px 16px; font-size:18px; line-height:1.3; font-weight:500; z-index:3; overflow-wrap:anywhere; }
+.pull .say.buyer { left:24px; } .pull .say.seller { right:24px; }
+.pull .stamp { position:absolute; left:50%; top:52%; transform:translate(-50%,-50%); background:var(--ink); color:#fff; border:3px solid #fff; padding:8px 20px 10px; text-align:center; z-index:4; font-weight:500; max-width:92%; width:max-content; }
+.pull .stamp strong { display:block; font-size:clamp(22px,min(4.6cqw,14cqh),56px); line-height:1.05; letter-spacing:-.03em; } .pull .stamp.plain { background:#fff; color:var(--ink); border-color:var(--ink); }
+.pull [hidden] { display:none; }
+/* one of several, stacked */
+.pull.row .line span { display:none; } .pull.row .say { bottom:9px; font-size:14px; padding:3px 9px; border-width:2px; max-width:42%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.pull.row .say.buyer { left:12px; } .pull.row .say.seller { right:12px; } .pull.row .stamp { padding:4px 14px 6px; font-size:14px; } .pull.row .stamp strong { font-size:26px; }
+.pull.row .line { border-left-width:2px; } .pull.row .line.wall { border-left-width:7px; }
+@media (max-width:640px) { .pull .say { max-width:86%; font-size:16px; } .pull .say.buyer { left:12px; } .pull .say.seller { right:12px; } .pull.row .say { max-width:60%; } }
+@media (prefers-reduced-motion:reduce) { .pull .side { transition:none; } }

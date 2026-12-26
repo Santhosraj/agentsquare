@@ -215,7 +215,9 @@ class Story:
     def deal(self) -> dict[str, Any] | None:
         # The buyer's copy also says why the deal waits for its owner.
         deals = [e["deal"] for e in self.ends if e["deal"]]
-        return next((d for d in deals if "needs" in d), deals[0] if deals else None)
+        return next(
+            (d for d in deals if "reference_price_micros" in d), deals[0] if deals else None
+        )
 
     @property
     def owner(self) -> dict[str, Any] | None:

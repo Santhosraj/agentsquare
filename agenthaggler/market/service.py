@@ -54,6 +54,7 @@ SIGNED: dict[str, tuple[type[SignedMessage], str, bool]] = {
     "withdraw_listing": (ListingWithdrawal, "withdraw_listing", False),
     "message": (Envelope, "submit", False),
     "dispute": (Dispute, "dispute", False),
+    "dispute_by_owner": (Dispute, "dispute_by_owner", True),
 }
 
 
@@ -68,10 +69,10 @@ class MarketService:
         self.lock = threading.RLock()
         self.intake = RateLimiter(BreakerConfig())
         self.wall = now or (lambda: datetime.now(UTC))
-        self._db = sqlite3.connect(str(db), check_same_thread=False, isolation_level=None)
-        self._db.execute("PRAGMA journal_mode=WAL")
-        self._db.execute("PRAGMA synchronous=FULL")
-        self._db.execute(
+        self.db = sqlite3.connect(str(db), check_same_thread=False, isolation_level=None)
+        self.db.execute("PRAGMA journal_mode=WAL")
+        self.db.execute("PRAGMA synchronous=FULL")
+        self.db.execute(
             "CREATE TABLE IF NOT EXISTS journal ("
             "seq INTEGER PRIMARY KEY, ts TEXT NOT NULL, kind TEXT NOT NULL, "
             "body TEXT NOT NULL, head TEXT NOT NULL)"
@@ -82,7 +83,7 @@ class MarketService:
 
     def close(self) -> None:
         with self.lock:
-            self._db.close()
+            self.db.close()
 
     # ---------------------------------------------------------------- journal
 
@@ -92,7 +93,7 @@ class MarketService:
         self._now = datetime.min.replace(tzinfo=UTC)
         self.version = 0  # goes up with every command, so readers can wait for change
         self.exchange = Exchange(Catalog(), clock=lambda: self._now, operator_arbitration=True)
-        rows = self._db.execute("SELECT seq, ts, kind, body, head FROM journal ORDER BY seq")
+        rows = self.db.execute("SELECT seq, ts, kind, body, head FROM journal ORDER BY seq")
         for seq, ts, kind, body, head in rows:
             self._now = datetime.fromisoformat(ts)
             self._apply(kind, json.loads(body))
@@ -111,7 +112,7 @@ class MarketService:
             self._now = max(self._now, self.wall())
             try:
                 result = self._apply(kind, body)
-                self._db.execute(
+                self.db.execute(
                     "INSERT INTO journal (ts, kind, body, head) VALUES (?, ?, ?, ?)",
                     (self._now.isoformat(), kind, json.dumps(body), self.exchange.audit.head),
                 )
@@ -147,6 +148,10 @@ class MarketService:
                 return ex.resolve_dispute(body["deal_id"], refund=body["refund"], why=body["why"])
             case "halt":
                 ex.set_halt(body["halted"], body["why"])
+            case "take_down":
+                return ex.take_down(body["listing_id"], body["why"])
+            case "ban":
+                return ex.ban(body["principal_id"], body["why"])
             case "tick":
                 ex.tick()
             case _:
@@ -157,7 +162,16 @@ class MarketService:
         assert self.config is not None
         c = self.config
         extra = {k: s.item() for k, s in self.stock.items()}
-        self.exchange.reconfigure(c.catalog(extra), c.breakers(), c.cooloff, c.negotiation_ttl)
+        self.exchange.reconfigure(
+            c.catalog(extra),
+            c.breakers(),
+            c.cooloff,
+            c.negotiation_ttl,
+            open_listings=c.listings == "open",
+            max_own_listings=c.limits.max_own_listings,
+            pay_outside=c.payment == "outside",
+            sellers_review=c.safety.sellers_review,
+        )
 
     # ----------------------------------------------------------------- intake
 
@@ -178,6 +192,8 @@ class MarketService:
             return Reason.REPLAYED_NONCE
         if not principal and msg.sender in ex.revoked:
             return Reason.AGENT_REVOKED
+        if principal and msg.sender in ex.banned:
+            return Reason.BANNED
         # Negotiation messages have their own limit in the engine. Everything else
         # is counted here, and joining is counted for all newcomers together.
         if kind == "message":

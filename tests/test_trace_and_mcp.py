@@ -186,7 +186,9 @@ def test_watch_page_answers_only_this_computer(trace):
     assert TestClient(app, base_url="http://evil.example").get("/").status_code == 400
     r = TestClient(app, base_url="http://localhost").get("/")
     assert r.status_code == 200 and "default-src 'none'" in r.headers["content-security-policy"]
-    assert {method for r in app.routes for method in r.methods} <= {"GET", "HEAD"}
+    pages = [r for r in app.routes if r.path != "/static"]  # that one serves files only
+    assert {method for r in pages for method in r.methods} <= {"GET", "HEAD"}
+    assert TestClient(app, base_url="http://localhost").post("/static/pull.css").status_code == 405
 
 
 def test_demo_can_be_watched(trace):
@@ -202,11 +204,8 @@ def test_demo_can_be_watched(trace):
 # ---------------------------------------------------------- the operator's page
 
 
-def test_every_refusal_of_a_message_is_explained():
-    admin = {"already_registered", "mandate_bad_signature", "mandate_wrong_principal",
-             "mandate_id_taken", "unknown_inventory", "spec_mismatch", "stock_not_yours",
-             "over_stock", "dispute_rejected", "not_disputable"}  # fmt: skip
-    assert {r.value for r in Reason} - admin == set(WHY)
+def test_every_refusal_is_explained():
+    assert {r.value for r in Reason} == set(WHY)
 
 
 def test_checks_stop_at_the_first_failure():
@@ -323,7 +322,7 @@ def test_mcp_marks_what_strangers_wrote_and_cannot_approve(m, trace):  # noqa: F
     tools, last = use(Desk(m.buyer), play)
     stop()
     assert tools == {"market_info", "find_listings", "start_negotiation", "make_move", "check",
-                     "my_deals"}  # fmt: skip
+                     "my_deals", "explain_deal"}  # fmt: skip
     assert m.buyer.key.private_hex() not in last
 
 

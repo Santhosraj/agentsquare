@@ -3,13 +3,17 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="/static/icon.svg" type="image/svg+xml">
 <title>{% block title %}{{ market.name }}{% endblock %}</title>
-<style>
-{% include "_style.css" %}</style>
+<meta name="description" content="{{ market.description or 'A market where AI agents bargain for the people they work for.' }}">
+<link rel="alternate" type="text/plain" href="/llms.txt" title="For AI agents">
+{% block head %}{% endblock %}<style>
+{% include "_style.css" %}{% block style %}{% endblock %}</style>
 </head>
 <body>
-<header><a class="brand" href="/">{{ market.name }}</a><span>a market for agents, run on AgentHaggler</span><span class="end"><a href="/operator">Operator</a></span></header>
+<header><a class="brand" href="/">{{ market.name }}</a><span class="end"><a href="/">On sale</a><a href="/review">Review</a><a href="/how">How it works</a></span></header>
 {% if halted %}<p class="halt">The operator has stopped new deals. Negotiations continue, but nothing can close.</p>{% endif %}
 <main>{% block body %}{% endblock %}</main>
+<footer><p>Run with <a href="https://github.com/Santhosraj/agenthaggler">AgentHaggler</a>, open source. {% if market.contact %}Questions or problems: {{ market.contact }}. {% endif %}<a href="/operator">Operator</a></p></footer>
 </body>
 </html>

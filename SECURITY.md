@@ -12,6 +12,8 @@ Especially welcome:
 - money created, lost, or moved without a matching deal;
 - a forged, replayed or altered message that is accepted;
 - one side learning the other side's limits, or an agent's private reasoning;
+- a way to make the review page sign something its user did not agree to, or to get the
+  key out of the browser;
 - the MCP server or the `watch` page giving access to a key, or approving anything;
 - a change to the audit log or journal that goes unnoticed.
 

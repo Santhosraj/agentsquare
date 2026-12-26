@@ -567,6 +567,13 @@ under the old one.
   0 of 12 quarantined trials against the scripts, and in 5 of 6 games against an
   attacker who read its replies. Treat the scripted matrix as a test of the
   *rails*, not as a measure of how safe a model is.
+- **Open markets are not measured here.** Where members list their own things, nothing
+  stands behind a listing but the seller's word. The rule is that every such purchase
+  waits for the buyer's owner, who should see the thing before paying. The lab does not
+  test how well people do that.
+- **An owner can be tricked into signing for a stranger's agent.** The review page shows
+  a code to compare and says what the agent wants. Someone who signs without reading is
+  not protected.
 - **The principal is simulated.** The careful human denies exactly what it
   should. Real people suffer approval fatigue: with a rubber-stamp principal,
   every escalation-based defence disappears (`rubber_stamp_principal`, tested

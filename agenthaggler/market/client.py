@@ -1,4 +1,15 @@
-"""Connect a person and their agents to an AgentHaggler market.
+"""Connect an agent, and the person it works for, to an AgentHaggler market.
+
+An agent asks its owner for permission. The owner signs the limits in a browser, so
+this program never has the owner's key:
+
+    ask = Ask.make("https://market.example", "buyer", "Buy a used bike", aim=50)
+    print(ask.link, ask.code)          # for your owner
+    buyer = ask.wait(600)              # an Agent, once they have signed
+    deal = buyer.negotiate(buyer.listings("bikes")[0], quantity=1, target_price=50,
+                           policy=my_policy)
+
+Or, where you hold the owner's key yourself:
 
     me = Principal.create("https://market.example", "asha")
     buyer = me.add_agent("asha-buyer", "buyer")
@@ -12,6 +23,8 @@ proposes. Keys stay in this process and are never shown to the policy.
 
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import os
 import time
@@ -25,6 +38,7 @@ import httpx
 
 from ..agents.base import AgentPolicy, AgentRuntime, Brief, Move, NegotiationView, ViewMsg
 from ..exchange.catalog import AttrValue, MarketSpec
+from ..exchange.engine import OWN
 from ..exchange.identity import KeyPair, new_nonce, sign
 from ..exchange.mandate import Mandate
 from ..exchange.protocol import (
@@ -43,6 +57,7 @@ from ..exchange.protocol import (
     usd_to_micros,
 )
 from .api import now_iso, read_payload
+from .notes import Explanation
 from .trace import Trace, heard
 
 
@@ -292,9 +307,27 @@ class Agent(Session):
         self.must("the listing", "/v1/listings", lst)
         return lst.listing_id
 
+    def offer_item(
+        self, title: str, category: str, *, ask: float, details: str = "", quantity: int = 1
+    ) -> str:
+        """List something of your own that nobody has checked, on a market that
+        allows it. Buyers are told that it is only your word."""
+        if not title.strip() or "\n" in title or len(title) > 80:
+            raise ValueError("the title must be one line of at most 80 characters")
+        lid = f"lst-{new_id()[:12]}"
+        return self.list_stock(
+            OWN + lid, category, quantity=quantity, ask=ask, listing_id=lid, attributes={},
+            description=f"{title.strip()}\n{details.strip()}".strip(),  # first line: the title
+        )  # fmt: skip
+
     def withdraw(self, listing_id: str) -> None:
         msg = ListingWithdrawal(**self.head(), listing_id=listing_id)
         self.must("the withdrawal", "/v1/listings/withdraw", msg)
+
+    def explain(self, deal_id: str, text: str) -> None:
+        """Tell the owner why, for their review. The market's operator could read it."""
+        msg = Explanation(**self.head(), deal_id=deal_id, text=text)
+        self.must("the explanation", "/v1/explanations", msg)
 
     def dispute(self, deal_id: str, reason: str) -> dict[str, Any]:
         msg = Dispute(**self.head(), deal_id=deal_id, reason=reason)
@@ -492,6 +525,89 @@ class Agent(Session):
                 active.add(neg["negotiation_id"])
                 if not self._take_turn(neg, make, policy, on_move, not show_notes):
                     self._walk_away(neg["negotiation_id"], neg["buyer"])
+
+
+@dataclass
+class Ask:
+    """An agent's request for permission. What it proposes travels only in the link,
+    after the "#", which browsers do not send to the server."""
+
+    url: str
+    role: Role
+    key: KeyPair = field(repr=False)
+    proposal: dict[str, Any]
+    signed_before: str | None = None  # the limits it already has, if it asks for new ones
+    http: httpx.Client = field(default_factory=lambda: httpx.Client(timeout=40), repr=False)
+
+    @classmethod
+    def make(
+        cls, url: str, role: Role | str, purpose: str, aim: float, *, quantity: int = 1,
+        duration: int = 1, product: str = "", agent: Agent | None = None,
+        http: httpx.Client | None = None,
+    ) -> Ask:  # fmt: skip
+        """`aim` is the unit price the owner told the agent to aim for. With `agent`,
+        ask for new limits for one that already exists."""
+        purpose = " ".join(purpose.split())
+        if not purpose or len(purpose) > 300:
+            raise ValueError("say in 1 to 300 characters what you want to do")
+        if usd_to_micros(aim) <= 0 or quantity < 1 or duration < 1:
+            raise ValueError("the price, quantity and duration must be more than zero")
+        proposal = {"purpose": purpose, "aim_micros": usd_to_micros(aim), "quantity": quantity,
+                    "duration": duration, "product_id": product}  # fmt: skip
+        extra = {"http": http} if http else {}
+        ask = cls(url, Role(role), agent.key if agent else KeyPair.generate(), proposal, **extra)
+        ask.signed_before = ask._look().get("signed_at")
+        return ask
+
+    @property
+    def link(self) -> str:
+        data = {"key": self.key.public_hex, "role": self.role.value, **self.proposal}
+        text = base64.urlsafe_b64encode(json.dumps(data).encode()).decode().rstrip("=")
+        return f"{self.url.rstrip('/')}/review#ask={text}"
+
+    @property
+    def code(self) -> str:
+        """The page shows the same one, so the owner can see that it is this agent."""
+        h = hashlib.sha256(bytes.fromhex(self.key.public_hex)).hexdigest()[:8].upper()
+        return f"{h[:4]}-{h[4:]}"
+
+    def _look(self) -> dict[str, Any]:
+        return Session(self.url, "", self.key, self.http)._call(
+            "GET", f"/v1/keys/{self.key.public_hex}"
+        )
+
+    def check(self) -> Agent | None:
+        """The agent, if its owner has signed."""
+        r = self._look()
+        if not r["known"] or not r["signed_at"] or r["signed_at"] == self.signed_before:
+            return None
+        return Agent(self.url, r["agent_id"], self.key, self.http,
+                     principal_id=r["principal_id"], role=Role(r["role"]))  # fmt: skip
+
+    def wait(self, seconds: float) -> Agent | None:
+        end = time.monotonic() + seconds
+        while (agent := self.check()) is None and time.monotonic() < end:
+            time.sleep(min(2, max(end - time.monotonic(), 0)))
+        return agent
+
+    # Kept on disk while the owner makes up their mind.
+
+    def save(self, folder: Path) -> Path:
+        folder.mkdir(parents=True, exist_ok=True)
+        path = folder / f"{self.code}.json"
+        path.unlink(missing_ok=True)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump({"kind": "ask", "url": self.url, "role": self.role.value,
+                       "private_key": self.key.private_hex(), "proposal": self.proposal,
+                       "signed_before": self.signed_before}, f, indent=1)  # fmt: skip
+        return path
+
+    @classmethod
+    def load(cls, path: Path) -> Ask:
+        d = json.loads(path.read_text(encoding="utf-8"))
+        return cls(d["url"], Role(d["role"]), KeyPair.from_private_hex(d["private_key"]),
+                   d["proposal"], d["signed_before"])  # fmt: skip
 
 
 def load_identity(path: Path) -> Principal | Agent:

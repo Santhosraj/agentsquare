@@ -18,7 +18,7 @@ from rich.console import Console
 from rich.markup import escape
 from rich.table import Table
 
-from .client import Agent, MarketError, Principal, load_identity
+from .client import Agent, Ask, MarketError, Principal, load_identity
 from .trace import Trace
 
 console = Console()
@@ -28,6 +28,7 @@ agent_app = typer.Typer(no_args_is_help=True, help="Your agents on a marketplace
 
 KEYS = Path(os.environ.get("AGENTHAGGLER_KEYS", Path.home() / ".agenthaggler" / "keys"))
 TRACE = Trace(KEYS.parent / "traces")  # what your agents were thinking: only on this computer
+OPEN = Path(__file__).parent / "data" / "neighbourhood.yaml"
 STARTER = """\
 name: My market
 description: What is traded here, in one sentence.
@@ -68,14 +69,19 @@ def _identity(name: str, kind: type) -> Any:
 
 
 @market_app.command("init")
-def init(folder: Path = typer.Argument(Path("."), help="where to create it")) -> None:
+def init(
+    folder: Path = typer.Argument(Path("."), help="where to create it"),
+    open_: bool = typer.Option(
+        False, "--open", help="a neighbourhood market: any agent whose owner signs can list and buy"
+    ),
+) -> None:
     """Create market.yaml and an operator token."""
     folder.mkdir(parents=True, exist_ok=True)
     cfg, token_file = folder / "market.yaml", folder / "operator.token"
     for f in (cfg, token_file):
         if f.exists():
             raise fail(f"{f} already exists")
-    cfg.write_text(STARTER, encoding="utf-8")
+    cfg.write_text(OPEN.read_text(encoding="utf-8") if open_ else STARTER, encoding="utf-8")
     fd = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "w") as f:
         f.write(secrets.token_urlsafe(32))
@@ -92,7 +98,7 @@ def serve(
     host: str = typer.Option("127.0.0.1", help="use 0.0.0.0 only behind an HTTPS proxy"),
     port: int = typer.Option(8088),
 ) -> None:
-    """Run the marketplace: API at /v1, web pages at / and /operator."""
+    """Run the marketplace: API at /v1, web pages at /, /review and /operator."""
     import uvicorn
     from pydantic import ValidationError
 
@@ -119,6 +125,24 @@ def serve(
         raise fail(str(exc)) from None
     console.print(f"{escape(cfg.name)} is open at http://{host}:{port}", highlight=False)
     uvicorn.run(web, host=host, port=port, log_level="warning")
+
+
+def simulate(
+    out: Path = typer.Option(None, help="save the page here instead of a temporary file"),
+    model: str = typer.Option("", help="let this Ollama model play the honest agents"),
+    show: bool = typer.Option(True, "--open/--no-open", help="open it in your browser"),
+) -> None:
+    """Watch a market day: agents bargain at four stalls, and one seller lies."""
+    from .simulation import page, run_day
+
+    if model:
+        console.print("The model is negotiating. This can take a few minutes.")
+    html = page(run_day((lambda: _policy(model, "")) if model else None))
+    path = out or Path(tempfile.gettempdir()) / "agenthaggler-simulation.html"
+    path.write_text(html, encoding="utf-8")
+    console.print(f"The simulation is at {escape(str(path.resolve()))}", highlight=False)
+    if show:
+        typer.launch(path.resolve().as_uri())
 
 
 def demo(
@@ -173,23 +197,31 @@ def watch(port: int = typer.Option(8090)) -> None:
 
 
 def mcp(
-    agent: str = typer.Argument(..., help="the agent the assistant will act as"),
+    agent: str = typer.Argument("", help="an agent that already has a key here"),
+    market: str = typer.Option("", help="or a market's address: the assistant asks its owner"),
     ignore_notes: bool = typer.Option(False, "--ignore-notes", help="hide the other side's text"),
 ) -> None:
-    """Let an AI assistant negotiate as this agent (an MCP server on stdin/stdout)."""
+    """Let an AI assistant trade for its owner (an MCP server on stdin/stdout)."""
     # Standard output belongs to the protocol. Anything said to a person goes to stderr.
+    if bool(agent) == bool(market):
+        typer.echo("name an agent, or pass --market with an address", err=True)
+        raise typer.Exit(1)
     path = KEYS / f"{agent}.json"
-    who = load_identity(path) if path.exists() else None
-    if not isinstance(who, Agent):
+    who = load_identity(path) if agent and path.exists() else None
+    if agent and not isinstance(who, Agent):
         typer.echo(f"no agent called {agent!r} in {KEYS}", err=True)
         raise typer.Exit(1)
     try:
-        from .mcp_server import Desk, create_mcp_server
+        from .mcp_server import Desk, Hall, create_mcp_server
     except ImportError:
         typer.echo('MCP support is not installed: pip install "agenthaggler[mcp]"', err=True)
         raise typer.Exit(1) from None
-    who.trace = TRACE
-    create_mcp_server(Desk(who, show_notes=not ignore_notes)).run()
+    if isinstance(who, Agent):
+        who.trace = TRACE
+        place = Desk(who, show_notes=not ignore_notes)
+    else:
+        place = Hall(market, KEYS, TRACE, show_notes=not ignore_notes)
+    create_mcp_server(place).run()
 
 
 # ---------------------------------------------------------------- the operator
@@ -258,6 +290,18 @@ def op_resolve(
     _operate(url, "resolve", {"deal_id": deal, "refund": refund, "why": why})
 
 
+@operator_app.command("take-down")
+def op_take_down(listing: str, why: str = typer.Option(""), url: str = Url) -> None:
+    """Remove a listing that should not be there."""
+    _operate(url, "take-down", {"listing_id": listing, "why": why})
+
+
+@operator_app.command("ban")
+def op_ban(principal: str, why: str = typer.Option(""), url: str = Url) -> None:
+    """Remove a member for good: their agents stop and their listings go."""
+    _operate(url, "ban", {"principal_id": principal, "why": why})
+
+
 @operator_app.command("halt")
 def op_halt(why: str = typer.Option(""), url: str = Url) -> None:
     """Stop all new deals."""
@@ -291,6 +335,34 @@ def join(url: str, name: str) -> None:
     except (MarketError, ValueError) as exc:
         raise fail(str(exc)) from None
     console.print(f"Joined. Your key is {escape(str(path))}. Back it up and never share it.")
+
+
+def ask(
+    url: str,
+    role: str = typer.Option(..., help="buyer | seller"),
+    purpose: str = typer.Option(..., "--for", help="what the agent will do, for its owner"),
+    aim: float = typer.Option(..., help="the unit price the owner said to aim for"),
+    quantity: int = typer.Option(1),
+    duration: int = typer.Option(1),
+    product: str = typer.Option(""),
+    wait: float = typer.Option(600, help="how many seconds to wait for the owner"),
+) -> None:
+    """For an agent: get a key, and a link where the owner signs its limits."""
+    if role not in ("buyer", "seller"):
+        raise fail("--role must be buyer or seller")
+    try:
+        request = Ask.make(url, role, purpose, aim, quantity=quantity, duration=duration,
+                           product=product)  # fmt: skip
+        typer.echo("Give your owner this link and this code. They sign in their own browser.")
+        typer.echo(f"{request.link}\ncode: {request.code}")
+        agent = request.wait(wait)
+        if agent is None:
+            raise fail("no answer in time. Ask again when your owner is there")
+        agent.save(KEYS)
+    except (MarketError, ValueError) as exc:
+        raise fail(str(exc)) from None
+    console.print(f"Signed. You are {escape(agent.id)}, a {agent.role.value} for "
+                  f"{escape(agent.principal_id)}.")  # fmt: skip
 
 
 @agent_app.command("add")
@@ -423,9 +495,10 @@ def buy(
 
 def sell(
     agent: str,
-    stock: str = typer.Option(..., help="the stock key the operator verified"),
-    product: str = typer.Option(...),
-    quantity: int = typer.Option(...),
+    stock: str = typer.Option("", help="the stock key the operator verified"),
+    title: str = typer.Option("", help="instead of --stock: your own item, in one line"),
+    product: str = typer.Option(..., help="the product, or the category of your own item"),
+    quantity: int = typer.Option(1),
     ask: float = typer.Option(..., help="the listed unit price"),
     target: float = typer.Option(..., help="the lowest unit price your agent aims for"),
     region: str = typer.Option(""),
@@ -435,12 +508,17 @@ def sell(
     no_thinking: bool = NO_THINKING,
 ) -> None:
     """List stock and let your agent answer buyers until you press Ctrl+C."""
+    if bool(stock) == bool(title):
+        raise fail("pass --stock for verified stock, or --title for something of your own")
     a = _identity(agent, Agent)
     lid = None
     try:
-        lid = a.list_stock(
-            stock, product, quantity=quantity, ask=ask, region=region, description=description
-        )
+        if title:
+            lid = a.offer_item(title, product, ask=ask, details=description, quantity=quantity)
+        else:
+            lid = a.list_stock(
+                stock, product, quantity=quantity, ask=ask, region=region, description=description
+            )
         console.print(f"Listed as {lid}. Waiting for buyers; Ctrl+C takes it down.")
         a.serve(
             _policy(model, "seller", not no_thinking),
@@ -452,15 +530,17 @@ def sell(
         if lid:
             a.withdraw(lid)
             console.print("Listing taken down.")
-    except MarketError as exc:
+    except (MarketError, ValueError) as exc:
         raise fail(str(exc)) from None
 
 
 def _status(d: dict[str, Any]) -> str:
     if d["status"] == "pending_confirmation":
         why = ", ".join(d.get("needs", [])).replace("_", " ")
-        return "waiting for the buyer's owner" + (f" ({why})" if why else "")
-    return {"held": "in escrow"}.get(d["status"], d["status"])
+        who = " and the ".join(f"{s}'s owner" for s in d.get("waits_for", []))
+        return f"waiting for the {who}" + (f" ({why})" if why else "")
+    held = "agreed: arrange payment and handover" if d["paid_outside"] else "in escrow"
+    return {"held": held}.get(d["status"], d["status"])
 
 
 def deals(name: str = typer.Argument(..., help="you, or one of your agents")) -> None:
@@ -475,7 +555,7 @@ def deals(name: str = typer.Argument(..., help="you, or one of your agents")) ->
         return
     t = Table("deal", "what", "price", "total", "reference", "with", "status")
     for d in rows:
-        x, buying = d["terms"], "needs" in d
+        x, buying = d["terms"], "reference_price_micros" in d
         ref = d.get("reference_price_micros")
         t.add_row(
             d["deal_id"],
@@ -524,5 +604,19 @@ def attach(app: typer.Typer) -> None:
     app.add_typer(market_app, name="market")
     app.add_typer(operator_app, name="operator")
     app.add_typer(agent_app, name="agent")
-    for f in (demo, join, mandate, buy, sell, deals, approve, deny, dispute, watch, mcp):
+    for f in (
+        simulate,
+        demo,
+        join,
+        ask,
+        mandate,
+        buy,
+        sell,
+        deals,
+        approve,
+        deny,
+        dispute,
+        watch,
+        mcp,
+    ):
         app.command()(f)

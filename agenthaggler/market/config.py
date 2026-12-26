@@ -37,6 +37,7 @@ class Unit(_Strict):
 class Limits(_Strict):
     max_quantity: int = Field(default=10_000, ge=1, le=1_000_000)
     max_duration: int = Field(default=720, ge=1, le=100_000)
+    max_own_listings: int = Field(default=20, ge=1)  # per member, when listings are open
 
 
 class Safety(_Strict):
@@ -44,6 +45,8 @@ class Safety(_Strict):
     price_band_pct: float = Field(default=25, gt=0)  # further from reference: a human decides
     # Quiet negotiations end after this long, and unanswered approvals count as a no.
     negotiation_ttl_hours: float = Field(default=24, gt=0)
+    # Buyers' owners can always ask to see a deal before it counts. Can sellers' too?
+    sellers_review: bool = False
     max_messages_per_minute: int = Field(default=30, ge=1)
     max_rounds: int = Field(default=24, ge=2)
 
@@ -74,6 +77,15 @@ class MarketConfig(_Strict):
     currency_symbol: str = "$"
     # open: anyone may join. operator: only the operator adds principals.
     registration: Literal["open", "operator"] = "operator"
+    # verified: sellers can list only stock the operator has checked.
+    # open: members also list their own things, on their word. Each such purchase
+    # waits for the buyer's human.
+    listings: Literal["verified", "open"] = "verified"
+    # held: balances and escrow inside the market, credited by the operator.
+    # outside: people pay each other when they hand the thing over.
+    payment: Literal["held", "outside"] = "held"
+    rules: str = Field(default="", max_length=2000)  # what may not be sold, shown to sellers
+    contact: str = Field(default="", max_length=200)  # how members reach the operator
     deal: Deal = Field(default_factory=Deal)
     unit: Unit = Field(default_factory=Unit)
     limits: Limits = Field(default_factory=Limits)

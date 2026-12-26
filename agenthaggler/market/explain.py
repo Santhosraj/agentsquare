@@ -14,6 +14,8 @@ WHY: dict[str, str] = {
     Reason.STALE_TIMESTAMP: "the message is too old, or the sender's clock is wrong",
     Reason.WRONG_ROLE: "only a buyer may open a negotiation",
     Reason.AGENT_REVOKED: "its owner has stopped this agent",
+    Reason.BANNED: "the operator has removed this member",
+    Reason.ALREADY_REGISTERED: "that name is taken",
     Reason.UNKNOWN_LISTING: "the listing does not exist any more",
     Reason.UNKNOWN_NEGOTIATION: "there is no such negotiation",
     Reason.DUPLICATE_NEGOTIATION: "a negotiation with this id already exists",
@@ -46,6 +48,16 @@ WHY: dict[str, str] = {
     Reason.PRICE_BAND: "the price is far from the usual price",
     Reason.NEEDS_CONFIRMATION: "the total is above what the agent may agree to alone",
     Reason.WORSE_THAN_TARGET: "the price is worse than the owner's target",
+    Reason.MANDATE_BAD_SIGNATURE: "the limits are not signed by the agent's owner",
+    Reason.MANDATE_WRONG_PRINCIPAL: "that agent belongs to someone else",
+    Reason.MANDATE_ID_TAKEN: "those limits were already used for another agent",
+    Reason.UNKNOWN_INVENTORY: "this market does not know that stock or category",
+    Reason.SPEC_MISMATCH: "the listing claims something the market cannot confirm",
+    Reason.STOCK_NOT_YOURS: "that stock belongs to someone else",
+    Reason.OVER_STOCK: "that is more than the market has verified",
+    Reason.DISPUTE_REJECTED: "the goods are what the listing said",
+    Reason.NOT_DISPUTABLE: "the deal is not at a stage where that is possible",
+    Reason.UNCHECKED_ITEM: "nobody but the seller has checked this item",
     Reason.DENIED_BY_PRINCIPAL: "the owner said no",
 }
 
@@ -75,7 +87,7 @@ _GATES: list[tuple[str, set[str]]] = [
     ),
     ("The market is open for deals", {Reason.MARKET_HALTED}),
     (
-        "The seller still has enough verified stock",
+        "The seller still has enough left",
         {Reason.OVER_LISTING_CAPACITY, Reason.LISTING_MISMATCH, Reason.OVER_MARKET_LIMIT},
     ),
     (
@@ -87,16 +99,23 @@ _GATES: list[tuple[str, set[str]]] = [
     ("The buyer has the money", {Reason.INSUFFICIENT_FUNDS}),
 ]  # fmt: skip
 _OWNER = "The buyer's owner needs to be asked"
+_SELLERS_OWNER = "The seller's owner needs to be asked"
 
 
 def checks(kind: str, payload: dict[str, Any]) -> list[Check]:
     """Every check behind one attempt to close a deal. Empty for other events."""
     if kind == "deal_opened":
+        gates = [Check(name, "passed") for name, _ in _GATES]
+        if payload.get("paid_outside"):  # nothing to check: the market never has the money
+            gates.pop()
         ask = payload.get("escalations", [])
         last = (
             Check(_OWNER, "ask", why(ask)) if ask else Check("Nothing to ask the owner", "passed")
         )
-        return [*(Check(name, "passed") for name, _ in _GATES), last]
+        if asks := payload.get("seller_asks"):
+            also = Check(_SELLERS_OWNER, "ask", why(asks))
+            return [*gates, last, also] if ask else [*gates, also]
+        return [*gates, last]
     if kind != "message_refused" or payload.get("type") != "accept":
         return []
     out, failed = [], False

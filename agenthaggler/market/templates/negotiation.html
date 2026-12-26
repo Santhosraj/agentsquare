@@ -14,7 +14,7 @@ What the agents said, and every check the exchange ran. What they were thinking 
     <div class="who">{{ "exchange" if e.kind == "deal_opened" else e.actor }}<small>{{ e.ts[11:19] }} UTC{% if e.actor == neg.buyer and e.kind != "deal_opened" %} · buyer{% elif e.actor == neg.seller and e.kind != "deal_opened" %} · seller{% endif %}</small></div>
     <div>
       {% if e.kind == "deal_opened" %}
-      <p class="act">{{ "Deal, waiting for the buyer's owner" if p.escalations else "Deal" }}: <b>{{ money(p.total_micros) }}</b> {{ "is frozen" if p.escalations else "goes into escrow" }}</p>
+      {% set waits = p.escalations or p.seller_asks %}<p class="act">{{ "Deal, waiting for review" if waits else "Deal" }}: <b>{{ money(p.total_micros) }}</b> {{ "waits" if p.paid_outside and waits else "to be paid between the two owners" if p.paid_outside else "is frozen" if waits else "goes into escrow" }}</p>
       {% elif p.type %}
       <p class="act">{{ (tried if p.reasons or p.reason else verbs)[p.type] }}{% if p.terms %} <b>{{ money(p.terms.unit_price_micros) }}</b>/{{ spec.price_per }} for {{ spec.size(p.terms.quantity, p.terms.duration) }}, {{ money(p.terms.unit_price_micros * p.terms.quantity * p.terms.duration) }} in all{% endif %}</p>
       {% else %}

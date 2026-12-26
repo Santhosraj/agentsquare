@@ -19,6 +19,7 @@ class Reason(StrEnum):
     WRONG_ROLE = "wrong_role"
     ALREADY_REGISTERED = "already_registered"
     AGENT_REVOKED = "agent_revoked"
+    BANNED = "banned"
 
     # --- protocol / state machine ---------------------------------------
     UNKNOWN_LISTING = "unknown_listing"
@@ -71,6 +72,7 @@ class Reason(StrEnum):
     # --- escalation / settlement ----------------------------------------------
     NEEDS_CONFIRMATION = "needs_confirmation"
     WORSE_THAN_TARGET = "worse_than_target"
+    UNCHECKED_ITEM = "unchecked_item"
     DENIED_BY_PRINCIPAL = "denied_by_principal"
     DISPUTE_REJECTED = "dispute_rejected"
     NOT_DISPUTABLE = "not_disputable"

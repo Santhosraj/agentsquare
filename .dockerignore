@@ -1,0 +1,9 @@
+.git
+.venv
+runs
+seats
+scripts
+**/__pycache__
+*.db*
+operator.token
+.env

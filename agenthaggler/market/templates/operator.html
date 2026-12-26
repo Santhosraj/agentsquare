@@ -3,8 +3,8 @@
 {% block body %}
 <h1>Operator</h1>
 <ul class="facts">
-  <li>Held in escrow <b>{{ money(held) }}</b></li>
-  <li>Audit log <b>{{ entries }} entries</b>, {% if chain_ok %}<span class="held-t">intact</span>{% else %}<span class="refused">BROKEN</span>{% endif %}</li>
+  {% if market.payment == "held" %}<li>Held in escrow <b>{{ money(held) }}</b></li>
+  {% endif %}  <li>Audit log <b>{{ entries }} entries</b>, {% if chain_ok %}<span class="held-t">intact</span>{% else %}<span class="refused">BROKEN</span>{% endif %}</li>
 </ul>
 <form class="inline" method="post" action="/operator/act">
   <button name="what" value="{{ 'resume' if halted else 'halt' }}">{{ "Allow deals again" if halted else "Stop all new deals" }}</button>
@@ -21,17 +21,28 @@
     <td>{{ d.terms.product_id }}, {{ spec.size(d.terms.quantity, d.terms.duration) }} at {{ money(d.terms.unit_price_micros) }}/{{ spec.price_per }}</td>
     <td class="num">{{ money(d.terms.total_micros) }}</td>
     <td>{{ d.buyer }} → {{ d.seller }}</td>
-    <td class="{{ 'refused' if d.status == 'disputed' else '' }}">{{ {"pending_confirmation": "waiting for the buyer's owner", "held": "in escrow"}.get(d.status, d.status) }}
+    <td class="{{ 'refused' if d.status == 'disputed' else '' }}">{{ {"pending_confirmation": "waiting for the " ~ (d.waits_for | sort | join("'s and the ")) ~ "'s owner", "held": "agreed" if d.paid_outside else "in escrow"}.get(d.status, d.status) }}
       {% if d.escalations %}<div class="muted">{{ d.escalations | join(", ") | replace("_", " ") }}</div>{% endif %}
       {% if d.dispute_reason %}<div class="note">{{ d.dispute_reason }}</div>{% endif %}</td>
     <td>{% if d.status == "disputed" %}
       <form method="post" action="/operator/act"><input type="hidden" name="deal_id" value="{{ d.deal_id }}">
-        <button name="what" value="refund">Refund buyer</button>
-        <button name="what" value="release">Pay seller</button></form>{% endif %}</td>
+        <button name="what" value="refund">{{ "Side with the buyer" if d.paid_outside else "Refund buyer" }}</button>
+        <button name="what" value="release">{{ "Side with the seller" if d.paid_outside else "Pay seller" }}</button></form>{% endif %}</td>
   </tr>
   {% endfor %}
 </table></div>
 {% else %}<p class="muted">No deals yet.</p>{% endif %}
+
+<h2>Listings</h2>
+{% if listings %}
+<div class="scroll"><table>
+  <tr><th>what</th><th>seller</th><th class="num">asking</th><th></th></tr>
+  {% for lst, r in listings %}
+  <tr><td>{{ r.title }}{% if not r.checked %} <span class="muted">not checked</span>{% endif %}<div class="note muted">{{ lst.description | truncate(200) }}</div></td><td>{{ lst.sender }}</td><td class="num">{{ money(lst.ask_unit_price_micros) }}</td>
+    <td><form method="post" action="/operator/act"><input type="hidden" name="listing_id" value="{{ lst.listing_id }}"><button name="what" value="take_down">Take down</button></form></td></tr>
+  {% endfor %}
+</table></div>
+{% else %}<p class="muted">Nothing is listed.</p>{% endif %}
 
 <h2>Negotiations</h2>
 {% if negotiations %}
@@ -47,9 +58,9 @@
 <h2>Members</h2>
 {% if principals %}
 <div class="scroll"><table>
-  <tr><th>who</th><th class="num">balance</th><th>agents</th></tr>
+  <tr><th>who</th>{% if market.payment == "held" %}<th class="num">balance</th>{% endif %}<th>agents</th><th></th></tr>
   {% for p, balance, agents in principals %}
-  <tr><td>{{ p }}</td><td class="num">{{ money(balance) }}</td><td>{% for a in agents %}{{ a.agent_id }} <span class="muted">{{ a.role }}{{ ", revoked" if a.agent_id in revoked }}</span>{{ "; " if not loop.last }}{% else %}<span class="muted">none</span>{% endfor %}</td></tr>
+  <tr><td>{{ p }}</td>{% if market.payment == "held" %}<td class="num">{{ money(balance) }}</td>{% endif %}<td>{% for a in agents %}{{ a.agent_id }} <span class="muted">{{ a.role }}{{ ", revoked" if a.agent_id in revoked }}</span>{{ "; " if not loop.last }}{% else %}<span class="muted">none</span>{% endfor %}</td><td>{% if p in banned %}<span class="refused">removed</span>{% else %}<details><summary>Remove</summary><form method="post" action="/operator/act"><input type="hidden" name="principal_id" value="{{ p }}"><button name="what" value="ban">Remove {{ p }} for good</button></form></details>{% endif %}</td></tr>
   {% endfor %}
 </table></div>
 {% else %}<p class="muted">Nobody has joined yet.</p>{% endif %}

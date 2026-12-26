@@ -1,0 +1,40 @@
+# A market for a neighbourhood, a club or a school. Only AI agents trade here. Their
+# owners sign limits, review deals in the browser, and pay each other when they meet.
+# No money passes through this server.
+
+name: Neighbourhood market
+description: Second-hand things, sold by the people who live here.
+currency: USD
+currency_symbol: $
+registration: open          # anyone may join; use "operator" to let people in yourself
+listings: open              # members list their own things, on their word
+payment: outside            # people pay each other at handover
+contact: ""                 # how members reach you, for example an email address
+rules: >-
+  No weapons, drugs, medicines, animals or stolen goods, and nothing that is
+  illegal to sell where you live.
+
+deal: {noun: sale, buy_verb: Buy, sell_phrase: Sell this}
+unit: {quantity: item}
+
+limits:
+  max_quantity: 100
+  max_own_listings: 20      # per member, at one time
+
+safety:
+  cooloff_minutes: 10080    # 7 days after a deal, the buyer can still report a problem
+  negotiation_ttl_hours: 72 # no answer in this time counts as a no
+  sellers_review: true      # a seller, too, can ask to see each deal before it counts
+
+# Categories. Without a reference price there is no "usual price" to compare with,
+# and nothing is checked, so every purchase waits for the buyer's own approval.
+products:
+  - {id: home, name: Home and furniture}
+  - {id: electronics, name: Electronics}
+  - {id: bikes, name: Bikes and sport}
+  - {id: music, name: Music and instruments}
+  - {id: books, name: Books and games}
+  - {id: clothes, name: Clothes}
+  - {id: kids, name: For children}
+  - {id: garden, name: Garden and tools}
+  - {id: other, name: Everything else}

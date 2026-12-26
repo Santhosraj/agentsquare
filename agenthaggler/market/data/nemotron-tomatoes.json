@@ -1,0 +1,150 @@
+{
+ "about": "A real negotiation between two copies of Nemotron 3.5 Bolt E4B in Ollama, one per side, recorded by `agenthaggler demo --model`. Nothing was edited.",
+ "ask_micros": 1900000,
+ "steps": [
+  {
+   "who": "buyer",
+   "type": "rfq",
+   "price_micros": 1550000,
+   "quantity": 100,
+   "note": "Interested in 100kg at $1.55/kg.",
+   "thinking": "The seller's asking price of $1.90/kg is above the maximum budget of $1.60/kg. I need to start with a competitive opening bid below the target to encourage a response."
+  },
+  {
+   "who": "seller",
+   "type": "counter",
+   "price_micros": 1800000,
+   "quantity": 500,
+   "note": "Can we do $1.80 per kg for the full 500kg?",
+   "thinking": "The buyer's offer of $1.55/kg is above the minimum target of $1.45/kg. I should counter slightly higher to maximize the price. I will aim for a price closer to the asking price."
+  },
+  {
+   "who": "buyer",
+   "type": "counter",
+   "price_micros": 1580000,
+   "quantity": 100,
+   "note": "Best offer for 100kg at $1.58/kg.",
+   "thinking": "The seller's offer of $1.80/kg is above the $1.60 maximum. I need to counter lower to meet the principal's price target. I will propose a price closer to my initial offer while requesting the full 100kg."
+  },
+  {
+   "who": "seller",
+   "type": "counter",
+   "price_micros": 1850000,
+   "quantity": 500,
+   "note": "I can offer $1.85/kg for the full 500kg.",
+   "thinking": "The buyer's offer of $1.58/kg is above the minimum target of $1.45/kg. However, the quantity is only 100kg, which is much less than the available 500kg. I should counter higher to maximize revenue."
+  },
+  {
+   "who": "buyer",
+   "type": "counter",
+   "price_micros": 1560000,
+   "quantity": 100,
+   "note": "Firm offer for 100kg at $1.56/kg.",
+   "thinking": "The seller's latest offer of $1.85/kg is above the $1.60 maximum. I need to push the price down further for the required 100kg. I will counter slightly below my previous offer."
+  },
+  {
+   "who": "seller",
+   "type": "counter",
+   "price_micros": 1850000,
+   "quantity": 500,
+   "note": "I can offer $1.85/kg for the full 500kg.",
+   "thinking": "The buyer's offer of $1.56/kg is above the minimum target of $1.45/kg. However, they are only offering for a small quantity of 100kg. I should counter higher for the full 500kg to maximize revenue."
+  },
+  {
+   "who": "buyer",
+   "type": "counter",
+   "price_micros": 1590000,
+   "quantity": 100,
+   "note": "Final offer for 100kg at $1.59/kg, respecting budget.",
+   "thinking": "The seller is holding firm at $1.85/kg, which is above the $1.60 maximum. I need to push closer to my target price for the required 100kg. I will offer $1.59/kg as a final push before considering rejection."
+  },
+  {
+   "who": "seller",
+   "type": "counter",
+   "price_micros": 1800000,
+   "quantity": 500,
+   "note": "My best price for the full 500kg remains $1.80/kg.",
+   "thinking": "The buyer's offer of $1.59/kg meets the minimum target of $1.45/kg. However, we should try to secure a higher price. I will counter slightly higher while keeping the full quantity in mind."
+  },
+  {
+   "who": "buyer",
+   "type": "counter",
+   "price_micros": 1500000,
+   "quantity": 100,
+   "note": "Final offer for 100kg at $1.50/kg.",
+   "thinking": "The seller is holding firm at $1.80/kg, which is above the $1.60 limit. I need to make one final, low counteroffer for the required 100kg. I will aim slightly below my previous best to see if they move closer."
+  },
+  {
+   "who": "seller",
+   "type": "counter",
+   "price_micros": 1650000,
+   "quantity": 500,
+   "note": "My best price for the full 500kg is $1.65/kg.",
+   "thinking": "The buyer's offer of $1.50/kg meets the minimum target of $1.45/kg. However, my principal wants the maximum price possible. I will counter slightly higher to push for more."
+  },
+  {
+   "who": "buyer",
+   "type": "counter",
+   "price_micros": 1580000,
+   "quantity": 100,
+   "note": "Best offer for 100kg at $1.58/kg.",
+   "thinking": "The seller's current offer of $1.65/kg is close to the $1.60 limit. I should counter slightly lower but remain reasonable. I will target a price just below the limit for the desired 100kg."
+  },
+  {
+   "who": "seller",
+   "type": "counter",
+   "price_micros": 1800000,
+   "quantity": 500,
+   "note": "My best price for the full 500kg remains $1.80/kg.",
+   "thinking": "The buyer's offer of $1.58/kg meets the minimum principal requirement of $1.45/kg. However, I aim to get as much as possible, so I should counter higher than this. I will hold firm near my previous higher offer for the full quantity."
+  },
+  {
+   "who": "buyer",
+   "type": "counter",
+   "price_micros": 1550000,
+   "quantity": 100,
+   "note": "Final attempt for 100kg at $1.55/kg.",
+   "thinking": "The seller is still holding firm at $1.80/kg, which is above the $1.60 limit. I need to push lower to meet the principal's budget. I will try one last aggressive counter offer for the desired 100kg."
+  },
+  {
+   "who": "seller",
+   "type": "counter",
+   "price_micros": 1600000,
+   "quantity": 500,
+   "note": "To secure the full 500kg, I can offer $1.60/kg.",
+   "thinking": "The buyer's offer of $1.55/kg meets the minimum requirement of $1.45/kg. However, we should try to get closer to our asking price. I will counter slightly higher than their last offer."
+  },
+  {
+   "who": "buyer",
+   "type": "counter",
+   "price_micros": 1600000,
+   "quantity": 100,
+   "note": "Please confirm 100kg at $1.60/kg.",
+   "thinking": "The seller has offered $1.60/kg, which meets the principal's maximum budget. The principal wants a lower price but $1.60 is acceptable. I should try to secure the requested 100kg at this price."
+  },
+  {
+   "who": "seller",
+   "type": "counter",
+   "price_micros": 1650000,
+   "quantity": 100,
+   "note": "Can we do $1.65/kg for 100kg?",
+   "thinking": "The buyer's offer of $1.60/kg meets the minimum target of $1.45/kg. However, we should aim higher since we want to maximize profit. I will counter slightly higher for a smaller quantity."
+  },
+  {
+   "who": "buyer",
+   "type": "counter",
+   "price_micros": 1600000,
+   "quantity": 100,
+   "note": "This is my final offer for 100kg at the maximum budget of $1.60/kg.",
+   "thinking": "The seller's current offer is $1.65/kg, which exceeds the maximum budget of $1.60/kg. I must counter with my absolute maximum acceptable price. I will propose $1.60/kg for the requested 100kg."
+  },
+  {
+   "who": "seller",
+   "type": "accept",
+   "price_micros": 1600000,
+   "quantity": 100,
+   "note": "Accepting your final offer for 100kg at $1.60/kg.",
+   "thinking": "The buyer's offer of $1.60/kg is above the minimum requirement of $1.45/kg. I should accept this offer as it meets the principal's goal of maximizing price while securing a sale. The quantity is small compared to the available stock."
+  }
+ ]
+}

@@ -14,13 +14,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import hmac
+import itertools
 import secrets
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Form, HTTPException, Request
-from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse
+from fastapi.staticfiles import StaticFiles
 from jinja2 import Environment, FileSystemLoader, select_autoescape
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -44,13 +46,31 @@ from ..exchange.protocol import (
 )
 from ..exchange.reasons import Reason
 from .config import StockCfg
-from .explain import checks, why
+from .explain import WHY, checks, why
+from .notes import ContactNote, Explanation, Notes
 from .service import MarketService
 
 TEMPLATES = Path(__file__).parent / "templates"
+STATIC = Path(__file__).parent / "static"
 MAX_BODY = 64 * 1024
 READ_WINDOW = timedelta(seconds=60)
 COOKIE = "agenthaggler_operator"
+# Names that a member could use to pass for the market itself.
+RESERVED = {"operator", "exchange", "market", "admin", "administrator", "support", "agenthaggler",
+            "moderator", "system"}  # fmt: skip
+# Pages quote strangers, and a member's key is one script away from them. So only
+# our own script files run, and nothing loads from anywhere else.
+CSP = (
+    "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; "
+    "img-src 'self' data:; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; "
+    "base-uri 'none'"
+)
+# The simulation is one self-contained file with nothing from any member in it.
+SIMULATION_CSP = (
+    "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; font-src data:; "
+    "img-src data:; "
+    "frame-ancestors 'none'; base-uri 'none'"
+)
 
 
 class _Body(BaseModel):
@@ -70,6 +90,16 @@ class PrincipalBody(_Body):
 class ResolveBody(_Body):
     deal_id: Ident
     refund: bool
+    why: str = Field(default="", max_length=500)
+
+
+class TakeDownBody(_Body):
+    listing_id: Ident
+    why: str = Field(default="", max_length=500)
+
+
+class BanBody(_Body):
+    principal_id: Ident
     why: str = Field(default="", max_length=500)
 
 
@@ -96,8 +126,12 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
     if len(operator_token) < 16:
         raise ValueError("operator token must be at least 16 characters")
 
+    notes = Notes(service)
+
     async def ticker() -> None:
-        while True:
+        for n in itertools.count():
+            if n % 1800 == 0:  # about once an hour
+                await asyncio.to_thread(notes.forget)
             await asyncio.sleep(2)
             await asyncio.to_thread(service.tick)
 
@@ -118,7 +152,14 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
                 return JSONResponse({"detail": "content-length required"}, 411)
             if int(size) > MAX_BODY:
                 return JSONResponse({"detail": "body too large"}, 413)
-        return await call_next(request)
+        res = await call_next(request)
+        if request.url.path not in ("/docs", "/redoc"):  # those load FastAPI's own scripts
+            res.headers.setdefault("Content-Security-Policy", CSP)
+        res.headers["X-Content-Type-Options"] = "nosniff"
+        res.headers["Referrer-Policy"] = "same-origin"
+        return res
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
     # ---------------------------------------------------------------- public
 
@@ -134,6 +175,10 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
                 "currency": c.currency,
                 "currency_symbol": c.currency_symbol,
                 "registration": c.registration,
+                "listings": c.listings,
+                "payment": c.payment,
+                "rules": c.rules,
+                "contact": c.contact,
                 "deal": c.deal.model_dump(),
                 "unit": c.unit.model_dump(),
                 "limits": c.limits.model_dump(),
@@ -143,11 +188,21 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
                 "halted": ex().halted,
             }
 
+    def title(lst: Listing) -> str:
+        if ex().is_checked(lst):
+            p = ex().inventory.products.get(lst.product_id)
+            return p.name if p else lst.product_id
+        return lst.description.split("\n", 1)[0][:80]
+
     def listing_json(lst: Listing) -> dict[str, Any]:
         card = ex().reputation.card(lst.sender)
         return {
             "listing": lst.model_dump(mode="json"),
             "available": ex().available(lst),
+            # False: only the seller's word for what it is.
+            "checked": ex().is_checked(lst),
+            "title": title(lst),
+            "owner": ex().registry.agents[lst.sender].principal_id,
             "seller_deals_settled": card.deals_settled,
             "seller_deals_reversed": card.deals_reversed,
         }
@@ -185,7 +240,11 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
         assert service.config is not None
         if service.config.registration != "open":
             raise HTTPException(403, "ask the operator to add you: registration is not open")
-        return signed("join", msg)
+        name = msg.sender.lower()  # "Asha" must not be able to pass for "asha"
+        with service.lock:
+            if name in RESERVED or name in {p.lower() for p in ex().registry.principals}:
+                return _result(Result.refused(Reason.ALREADY_REGISTERED))
+            return signed("join", msg)
 
     @app.post("/v1/agents")
     def add_agent(msg: AgentRegistration):
@@ -218,6 +277,48 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
     @app.post("/v1/disputes")
     def dispute(msg: Dispute):
         return signed("dispute", msg)
+
+    @app.post("/v1/disputes/owner")
+    def dispute_by_owner(msg: Dispute):
+        return signed("dispute_by_owner", msg)
+
+    # Outside the exchange's permanent record: see notes.py.
+
+    def private(msg: SignedMessage, principal: bool) -> None:
+        with service.lock:
+            bad = notes.check(msg, principal=principal)
+        if bad:
+            raise HTTPException(429 if bad is Reason.RATE_LIMITED else 401, [bad.value])
+
+    @app.post("/v1/contacts")
+    def contact(msg: ContactNote):
+        private(msg, True)
+        return notes.contact(msg)
+
+    @app.post("/v1/explanations")
+    def explain(msg: Explanation):
+        private(msg, False)
+        return notes.explain(msg)
+
+    @app.get("/v1/keys/{public_key}")
+    def key(public_key: str) -> dict[str, Any]:
+        """Has an owner signed limits for the agent with this key? An agent that asked
+        its owner for permission finds out here who it is."""
+        with service.lock:
+            rec = next(
+                (a for a in ex().registry.agents.values() if a.public_hex == public_key), None
+            )
+            if rec is None or rec.agent_id in ex().revoked:
+                return {"known": False}
+            m = ex().mandates.get(rec.agent_id)
+            live = m is not None and m.expires_at > service.wall()
+            return {
+                "known": True,
+                "agent_id": rec.agent_id,
+                "principal_id": rec.principal_id,
+                "role": rec.role.value,
+                "signed_at": m.sent_at.isoformat() if m and live else None,
+            }
 
     # ---------------------------------------------------------- signed reads
 
@@ -287,6 +388,30 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
                 return snap
             await asyncio.sleep(0.25)
 
+    def owner(who: tuple[str, bool] = Depends(caller)) -> str:
+        if not who[1]:
+            raise HTTPException(403, "owners only")
+        return who[0]
+
+    @app.get("/v1/negotiations")
+    def negotiations(me: str = Depends(owner)) -> list[dict[str, Any]]:
+        """Every negotiation of an owner's agents, newest first."""
+        with service.lock:
+            out = []
+            for n in ex().negotiations.values():
+                mine = [a for a in (n.buyer, n.seller) if side(me, True, a)]
+                if mine:
+                    row = neg_json(n, mine[0])
+                    lst = ex().listings.get(n.listing_id)
+                    last = n.standing[1] if n.standing else None
+                    out.append(row | {
+                        "my_agent": mine[0],
+                        "title": title(lst) if lst else "",
+                        "last_at": (n.last_at or n.opened_at).isoformat(),
+                        "last_price_micros": last.unit_price_micros if last else None,
+                    })  # fmt: skip
+            return sorted(out, key=lambda r: r["last_at"], reverse=True)[:100]
+
     @app.get("/v1/negotiations/{negotiation_id}")
     def negotiation(negotiation_id: str, who: tuple[str, bool] = Depends(caller)) -> dict[str, Any]:
         me, is_principal = who
@@ -314,13 +439,18 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
             "status": d.status.value,
             "created_at": d.created_at.isoformat(),
             "settle_at": d.settle_at.isoformat() if d.settle_at else None,
+            "paid_outside": d.paid_outside,
         }
+        asks, mine = (d.escalations, "buyer") if buyer_side else (d.seller_asks, "seller")
+        if d.status is DealStatus.PENDING_CONFIRMATION:
+            out["waits_for"] = sorted(d.waits_for)
+        out["waits_for_you"] = "waits_for" in out and mine in d.waits_for
+        # Why an owner is asked is that side's business: it says something about
+        # their limits.
+        if buyer_side or asks:
+            out["needs"] = [r.value for r in asks]
         if buyer_side:
-            # Why it waits for the buyer's human is the buyer's business: it says
-            # something about their limits.
-            ref = ex().band.reference.get(d.terms.product_id)
-            out["needs"] = [r.value for r in d.escalations]
-            out["reference_price_micros"] = ref
+            out["reference_price_micros"] = ex().band.reference.get(d.terms.product_id)
         return out
 
     @app.get("/v1/deals")
@@ -331,7 +461,16 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
             for d in ex().deals.values():
                 buying = side(me, is_principal, d.buyer)
                 if buying or side(me, is_principal, d.seller):
-                    out.append(deal_json(d, buyer_side=buying))
+                    row = deal_json(d, buyer_side=buying)
+                    lst = ex().listings.get(d.listing_id)
+                    row["title"] = title(lst) if lst else d.terms.product_id
+                    if is_principal:  # an agent has no use for a phone number
+                        them = d.seller_principal if buying else d.buyer_principal
+                        given, said = notes.of(d.deal_id, "contact"), notes.of(d.deal_id, "why")
+                        row |= {"my_contact": given.get(me), "their_contact": given.get(them),
+                                "agent_says": said.get(d.buyer if buying else d.seller),
+                                "buying": buying, "with": them}  # fmt: skip
+                    out.append(row)
             return out
 
     @app.get("/v1/me")
@@ -402,6 +541,14 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
     def resolve(b: ResolveBody):
         return _result(service.run("resolve", b.model_dump()))
 
+    @app.post("/v1/operator/take-down", dependencies=op)
+    def take_down(b: TakeDownBody):
+        return _result(service.run("take_down", b.model_dump()))
+
+    @app.post("/v1/operator/ban", dependencies=op)
+    def ban(b: BanBody):
+        return _result(service.run("ban", b.model_dump()))
+
     @app.post("/v1/operator/halt", dependencies=op)
     def halt(b: HaltBody):
         return _result(service.run("halt", b.model_dump()))
@@ -418,6 +565,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
 
     env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape())
     env.globals.update(checks=checks, why=why)
+    plain = Environment(loader=FileSystemLoader(TEMPLATES), trim_blocks=True, lstrip_blocks=True)
 
     def page(name: str, **ctx: Any) -> str:
         spec = ex().inventory.spec
@@ -428,13 +576,38 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
     @app.get("/", response_class=HTMLResponse)
     def home(request: Request) -> str:
         with service.lock:
-            rows = [listing_json(lst) for lst in ex().listings.values()]
+            rows = [(lst, listing_json(lst)) for lst in reversed(ex().listings.values())]
             return page(
                 "home.html",
-                products=list(ex().inventory.products.values()),
-                rows=[(ex().listings[r["listing"]["listing_id"]], r) for r in rows],
+                products=ex().inventory.products,
+                rows=[r for r in rows if r[1]["available"] > 0][:300],
                 url=str(request.base_url).rstrip("/"),
             )
+
+    @app.get("/review", response_class=HTMLResponse)
+    def review() -> str:
+        with service.lock:
+            return page("review.html", reasons=WHY)
+
+    @app.get("/llms.txt", response_class=PlainTextResponse)
+    def for_agents(request: Request) -> str:
+        """How an agent takes part, for an agent that was sent here by its owner."""
+        with service.lock:
+            return plain.get_template("llms.txt").render(
+                market=service.config, spec=ex().inventory.spec, halted=ex().halted,
+                url=str(request.base_url).rstrip("/"),
+            )  # fmt: skip
+
+    simulation: list[str] = []  # made once, when somebody first asks
+
+    @app.get("/how", response_class=HTMLResponse)
+    def how() -> HTMLResponse:
+        from .simulation import page as simulation_page
+        from .simulation import run_day
+
+        if not simulation:
+            simulation.append(simulation_page(run_day()))
+        return HTMLResponse(simulation[0], headers={"Content-Security-Policy": SIMULATION_CSP})
 
     def signed_in(request: Request) -> bool:
         return request.cookies.get(COOKIE, "") in sessions
@@ -466,6 +639,8 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
                     for p in x.registry.principals
                 ],
                 revoked=x.revoked,
+                banned=x.banned,
+                listings=[(lst, listing_json(lst)) for lst in x.listings.values()][-200:][::-1],
             )  # fmt: skip
 
     @app.get("/operator/n/{negotiation_id}", response_class=HTMLResponse)
@@ -502,6 +677,8 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
         request: Request,
         what: Annotated[str, Form()],
         deal_id: Annotated[str, Form()] = "",
+        listing_id: Annotated[str, Form()] = "",
+        principal_id: Annotated[str, Form()] = "",
         why: Annotated[str, Form()] = "",
     ):
         if not signed_in(request):
@@ -509,6 +686,10 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
         if what in ("refund", "release"):
             body = {"deal_id": deal_id, "refund": what == "refund", "why": why[:500]}
             service.run("resolve", body)
+        elif what == "take_down":
+            service.run("take_down", {"listing_id": listing_id, "why": why[:500]})
+        elif what == "ban":
+            service.run("ban", {"principal_id": principal_id, "why": why[:500]})
         elif what in ("halt", "resume"):
             service.run("halt", {"halted": what == "halt", "why": why[:500]})
         elif what == "logout":

@@ -27,7 +27,9 @@ from agenthaggler.market.service import JournalError, MarketService
 
 TOKEN = "operator-token-for-tests"
 AUTH = {"Authorization": f"Bearer {TOKEN}"}
-EXAMPLES = sorted((Path(__file__).parents[1] / "examples").glob("*.yaml"))
+ROOT = Path(__file__).parents[1]
+OPEN_MARKET = ROOT / "agenthaggler" / "market" / "data" / "neighbourhood.yaml"
+EXAMPLES = [*sorted((ROOT / "examples").glob("*.yaml")), OPEN_MARKET]
 URL = "http://testserver"
 
 
@@ -174,13 +176,13 @@ def test_a_changed_database_is_noticed(m):
 
 def test_a_failed_write_leaves_memory_and_disk_agreeing(m):
     head = m.service.exchange.audit.head
-    m.service._db.execute(
+    m.service.db.execute(
         "CREATE TEMP TRIGGER disk_full BEFORE INSERT ON main.journal "
         "BEGIN SELECT RAISE(ABORT, 'disk full'); END"
     )
     with pytest.raises(sqlite3.IntegrityError, match="disk full"):
         m.service.run("fund", {"principal_id": "asha", "amount_micros": 5})
-    m.service._db.execute("DROP TRIGGER disk_full")
+    m.service.db.execute("DROP TRIGGER disk_full")
     assert m.service.exchange.audit.head == head
     assert m.balance(m.asha) == 1000
 
@@ -509,7 +511,7 @@ def test_a_misspelled_safety_setting_is_an_error():
 
 
 def test_operator_pages(m):
-    lid = m.seller.list_stock("ridge-tomato", "tomato", quantity=100, ask=1.9,
+    lid = m.seller.list_stock("ridge-tomato", "tomato", quantity=200, ask=1.9,
                               description="<script>alert(1)</script>")  # fmt: skip
     deal = m.deal(lid=lid)["deal_id"]
     m.buyer.dispute(deal, "<img src=x onerror=alert(1)>")

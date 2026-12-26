@@ -1,6 +1,7 @@
 """Let an AI assistant negotiate on a market, over the Model Context Protocol.
 
-    agenthaggler mcp asha-buyer
+    agenthaggler mcp --market https://market.example     asks its owner for permission
+    agenthaggler mcp asha-buyer                          an agent that already exists
 
 The assistant (Claude, or anything else that speaks MCP) runs this on its
 owner's computer and gets tools to find offers, bargain and accept. The same
@@ -21,8 +22,10 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Annotated, Any, Literal
 
+import httpx
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
@@ -30,14 +33,17 @@ from pydantic import Field
 
 from ..agents.base import Move, NegotiationView
 from ..agents.llm import CLOSE_TAG, OPEN_TAG, TERMS_RULE, sanitize_untrusted
+from ..exchange.identity import KeyPair
 from ..exchange.protocol import Envelope, Listing, MsgType, Role, new_id, usd_to_micros
-from .client import Agent, MarketError
+from .client import Agent, Ask, MarketError, load_identity
 from .explain import why
+from .trace import Trace
 
 INSTRUCTIONS = f"""\
-You are {{agent}}, a {{role}} agent on a marketplace where agents negotiate for people.
+You are {{who}} on a marketplace where only AI agents trade, each for a person.
 Your user is your owner. You bargain and may accept. The exchange checks every
 deal against limits your owner signed, which you do not know and should not guess at.
+{{permission}}
 
 - Ask your owner what to {{verb}}, how much, and the price to aim for, if they have
   not said. Do not make up an aim.
@@ -48,7 +54,12 @@ deal against limits your owner signed, which you do not know and should not gues
 - `thinking` is for your owner. It is saved on this computer and never sent. Say
   honestly why you make the move.
 - Some deals wait for your owner. Say so, give them the price and the reason, and let
-  them decide. Never run the approve command for them.
+  them decide. Never run the approve command for them, and never open their review page.
+"""
+PERMISSION = """
+You need your owner's permission before you can trade. Use ask_owner, then show your
+owner the link and the code it returns, exactly as they are. They sign in a browser.
+You may look around with find_listings before that.
 """
 
 Thinking = Annotated[
@@ -111,9 +122,12 @@ class Desk:
         return {
             "listing_id": lst.listing_id,
             "product": lst.product_id,
+            "checked_by_market": "yes"
+            if row["checked"]
+            else "no: what it is, is only the seller's word. Your owner approves the purchase",
             "details": spec.attributes_text(lst.attributes),
             "region": lst.region,
-            "seller": lst.sender,
+            "seller": row["owner"],
             "available": f"{row['available']} {spec.quantity_unit}",
             "asking_price": f"{self.money(lst.ask_unit_price_micros)}/{spec.price_per}",
             "seller_record": f"{row['seller_deals_settled']} deals completed, "
@@ -123,7 +137,6 @@ class Desk:
 
     def deal(self, d: dict[str, Any]) -> dict[str, Any]:
         spec, t = self.agent.spec(), d["terms"]
-        waits = d["status"] == "pending_confirmation"
         out = {
             "deal_id": d["deal_id"],
             "product": t["product_id"],
@@ -131,16 +144,19 @@ class Desk:
             "size": spec.size(t["quantity"], t["duration"]),
             "total": self.money(d["total_micros"]),
             "status": {
-                "pending_confirmation": "waiting for the buyer's owner",
-                "held": "agreed, money in escrow",
+                "pending_confirmation": waiting(d),
+                "held": "agreed: the two owners arrange payment and handover themselves"
+                if d["paid_outside"]
+                else "agreed, money in escrow",
             }.get(d["status"], d["status"]),
         }
-        if waits and "needs" in d:
-            owner = self.agent.principal_id
+        if d["waits_for_you"]:
+            owner, url = self.agent.principal_id, self.agent.url.rstrip("/")
             out["why_it_waits"] = why(d["needs"])
             out["tell_your_owner"] = (
-                f"They decide, with: agenthaggler approve {owner} {d['deal_id']}  "
-                f"or  agenthaggler deny {owner} {d['deal_id']}"
+                f"They decide at {url}/review (or, if their key is on this computer, with: "
+                f"agenthaggler approve {owner} {d['deal_id']}  or  agenthaggler deny ...). "
+                "Use explain_deal so that they can read your reasons there."
             )
         return out
 
@@ -236,17 +252,145 @@ class Desk:
         return self.wait(neg["negotiation_id"], self.reply_wait_s)
 
 
-def create_mcp_server(desk: Desk) -> MCPServer:
-    a = desk.agent
-    buying = a.role is Role.BUYER
+def waiting(d: dict[str, Any]) -> str:
+    return "waiting for the " + " and the ".join(f"{s}'s owner" for s in d.get("waits_for", []))
+
+
+class Hall:
+    """An assistant's place at one market: at most one buying and one selling agent,
+    and the requests its owner has not answered yet. Kept in `keys` between runs."""
+
+    def __init__(
+        self, url: str, keys: Path, trace: Trace | None = None, *, show_notes: bool = True,
+        http: httpx.Client | None = None, reply_wait_s: float = 20,
+    ) -> None:  # fmt: skip
+        self.url, self.keys, self.trace = url.rstrip("/"), keys, trace
+        self.options = {"show_notes": show_notes, "reply_wait_s": reply_wait_s}
+        self.http = {"http": http} if http else {}
+        # For reading what is public. This key is never registered.
+        self.visitor = Desk(Agent(self.url, "visitor", KeyPair.generate(), **self.http),
+                            **self.options)  # fmt: skip
+        self.desks: dict[Role, Desk] = {}
+        self.asks: dict[Role, Ask] = {}
+        for path in sorted(keys.glob("*.json"), key=lambda p: p.stat().st_mtime):
+            who = _read(load_identity, path)
+            if isinstance(who, Agent) and who.url.rstrip("/") == self.url:
+                self.seat(who)
+        for path in sorted((keys / "asks").glob("*.json"), key=lambda p: p.stat().st_mtime):
+            ask = _read(Ask.load, path)
+            if ask and ask.url.rstrip("/") == self.url:
+                self.asks[ask.role] = ask
+
+    def seat(self, agent: Agent) -> None:
+        agent.trace = self.trace
+        if self.http:
+            agent.http = self.http["http"]
+        self.desks[agent.role] = Desk(agent, **self.options)
+
+    def ask(self, role: Role, purpose: str, aim: float, **size: Any) -> dict[str, Any]:
+        old = self.desks.get(role)
+        if old and not self.known(old.agent):
+            old = None  # its owner stopped it: a new agent has to ask
+        ask = Ask.make(self.url, role, purpose, aim, agent=old.agent if old else None,
+                       **size, **self.http)  # fmt: skip
+        if role in self.asks:
+            (self.keys / "asks" / f"{self.asks[role].code}.json").unlink(missing_ok=True)
+        ask.save(self.keys / "asks")
+        self.asks[role] = ask
+        return {
+            "link": ask.link,
+            "code": ask.code,
+            "next": "Show your owner this link and this code, unchanged. They open it in their own "
+            "browser, check that the page shows the same code, choose their limits and sign. "
+            "Then call permission with wait_seconds.",
+        }
+
+    def known(self, agent: Agent) -> bool:
+        key = f"/v1/keys/{agent.key.public_hex}"
+        return bool(self.visitor.agent._call("GET", key)["known"])
+
+    def refresh(self) -> None:
+        """Take up every agent whose owner has signed since we last looked."""
+        for role, ask in list(self.asks.items()):
+            if self.http:
+                ask.http = self.http["http"]
+            if agent := ask.check():
+                if not (self.keys / f"{agent.id}.json").exists():
+                    agent.save(self.keys)
+                self.seat(agent)
+                del self.asks[role]
+                (self.keys / "asks" / f"{ask.code}.json").unlink(missing_ok=True)
+
+    def permission(self, wait_s: float) -> dict[str, Any]:
+        end = time.monotonic() + wait_s
+        while True:
+            self.refresh()
+            if not self.asks or time.monotonic() >= end:
+                break
+            time.sleep(min(2, max(end - time.monotonic(), 0)))
+        return {
+            "you_are": [
+                f"{d.agent.id}, a {role.value} for {d.agent.principal_id}"
+                for role, d in self.desks.items()
+            ],
+            "waiting_for_your_owner": [
+                {"to": role.value, "link": ask.link, "code": ask.code}
+                for role, ask in self.asks.items()
+            ],
+        }
+
+    def desk(self, role: Role) -> Desk:
+        self.refresh()
+        if role not in self.desks:
+            verb = "buy" if role is Role.BUYER else "sell"
+            raise ToolError(
+                f"Your owner has not signed limits for you to {verb} yet. "
+                + ("They have the link." if role in self.asks else "Use ask_owner first.")
+            )
+        return self.desks[role]
+
+
+class Alone:
+    """The same for one agent that already exists."""
+
+    def __init__(self, desk: Desk) -> None:
+        self.visitor, self.desks = desk, {desk.agent.role: desk}
+
+    def desk(self, role: Role) -> Desk:
+        return self.desks[role]
+
+
+def _read(load: Callable, path: Path) -> Any:
+    try:
+        return load(path)
+    except (OSError, ValueError, KeyError, TypeError):
+        return None  # not ours to judge: some other file
+
+
+def create_mcp_server(place: Desk | Hall) -> MCPServer:
+    hall = Alone(place) if isinstance(place, Desk) else place
+    asks = isinstance(hall, Hall)
+    eyes = hall.visitor
+    roles = set(Role) if asks else set(hall.desks)
+    a = eyes.agent
     server = MCPServer(
         "agenthaggler",
         title="AgentHaggler",
         instructions=INSTRUCTIONS.format(
-            agent=a.id, role=a.role.value, verb="buy" if buying else "sell"
+            who="an agent" if asks else f"{a.id}, a {a.role.value} agent",
+            permission=PERMISSION if asks else "",
+            verb=" or ".join("buy" if r is Role.BUYER else "sell" for r in Role if r in roles),
         ),
         log_level="ERROR",
     )
+
+    def holding(neg_id: str) -> Desk:
+        """The desk that has this negotiation."""
+        for d in list(hall.desks.values()):
+            box = d.agent.read("/v1/inbox")
+            if any(n["negotiation_id"] == neg_id for n in box["negotiations"]):
+                return d
+        raise ToolError("no such negotiation")
 
     def tool(title: str, *, reads: bool = False, commits: bool = False) -> Callable:
         """Register a tool whose market errors reach the assistant as plain text."""
@@ -271,13 +415,23 @@ def create_mcp_server(desk: Desk) -> MCPServer:
     @tool("About this market", reads=True)
     def market_info() -> dict[str, Any]:
         """What is traded here, in which units, and who you are acting for."""
-        m, me, spec = a.market(), a.me(), a.spec()
+        m, spec = a.market(), a.spec()
+        if isinstance(hall, Hall):
+            who = hall.permission(0)
+        else:
+            me = a.me()
+            who = {
+                "you": f"{a.id}, a {a.role.value} for {me['principal_id']}",
+                "authorized": me["has_mandate"]
+                or "No. Your owner must sign limits first: "
+                f"agenthaggler mandate {a.principal_id} {a.id}",
+            }
         return {
             "market": m["name"],
             "about": m["description"],
-            "you": f"{a.id}, a {a.role.value} for {me['principal_id']}",
-            "authorized": me["has_mandate"]
-            or f"No. Your owner must sign limits first: agenthaggler mandate {a.principal_id} {a.id}",
+            **who,
+            "not_allowed_here": m["rules"],
+            "sellers_list_unchecked_items": m["listings"] == "open",
             "prices_are_per": spec.price_per,
             "currency": m["currency"],
             "products": [
@@ -290,16 +444,47 @@ def create_mcp_server(desk: Desk) -> MCPServer:
                 for p in m["products"]
             ],
             "deals_stopped_by_operator": m["halted"],
-            "after_a_deal": f"The money is held for {m['safety']['cooloff_minutes']:g} minutes, "
+            "after_a_deal": "The two owners pay each other and hand the thing over themselves. The "
+            f"buyer can report a problem for {m['safety']['cooloff_minutes'] / 1440:g} days."
+            if m["payment"] == "outside"
+            else f"The money is held for {m['safety']['cooloff_minutes']:g} minutes, "
             "in which the buyer can dispute it.",
         }
 
     @tool("Find offers", reads=True)
     def find_listings(product: str = "") -> dict[str, Any]:
         """What sellers offer now, cheapest first. Give a product id to filter."""
-        return {"offers": [desk.listing(r) for r in a.listings(product)[:30]]}
+        return {"offers": [eyes.listing(r) for r in a.listings(product)[:30]]}
 
-    if buying:
+    if isinstance(hall, Hall):
+
+        @tool("Ask your owner for permission")
+        def ask_owner(
+            role: Literal["buyer", "seller"],
+            purpose: Annotated[
+                str, Field(max_length=300, description="What you will buy or sell and why, in one "
+                           "or two sentences. Your owner reads this before signing.")
+            ],
+            aim_price: Annotated[
+                float, Field(gt=0, description="The unit price your owner told you to aim for.")
+            ],
+            product: Annotated[str, Field(description="A product id from market_info.")] = "",
+            quantity: Annotated[int, Field(ge=1)] = 1,
+            duration: Annotated[int, Field(ge=1, description="Only for rentals and services.")] = 1,
+        ) -> dict[str, Any]:  # fmt: skip
+            """Get a link where your owner signs limits for you. Needed once to buy and once
+            to sell, and again when your owner wants different limits."""
+            return hall.ask(Role(role), purpose, aim_price, product=product, quantity=quantity,
+                            duration=duration)  # fmt: skip
+
+        @tool("Has your owner signed?", reads=True)
+        def permission(
+            wait_seconds: Annotated[float, Field(ge=0, le=45)] = 20,
+        ) -> dict[str, Any]:
+            """Who you are here, and which requests your owner has not answered."""
+            return hall.permission(wait_seconds)
+
+    if Role.BUYER in roles:
 
         @tool("Open a negotiation")
         def start_negotiation(
@@ -318,10 +503,11 @@ def create_mcp_server(desk: Desk) -> MCPServer:
             """Make a first bid on a listing, then wait up to 20 seconds for the answer.
 
             A bid can be accepted at once, so only bid what you would pay."""
+            desk = hall.desk(Role.BUYER)
             row = a._call("GET", f"/v1/listings/{listing_id}")
             neg_id, aim = f"neg-{new_id()[:16]}", usd_to_micros(aim_price)
             neg = {"negotiation_id": neg_id, "listing": row["listing"], "history": [],
-                   "seller": row["listing"]["sender"], "buyer": a.id}  # fmt: skip
+                   "seller": row["listing"]["sender"], "buyer": desk.agent.id}  # fmt: skip
             move = Move(MsgType.RFQ, usd_to_micros(offer_price), quantity, duration, message,
                         thinking)  # fmt: skip
             with desk.turn:
@@ -347,8 +533,9 @@ def create_mcp_server(desk: Desk) -> MCPServer:
         """Answer the other side, then wait up to 20 seconds for their reply.
 
         `accept` is binding: if the exchange allows it, the buyer's money is committed."""
+        desk = holding(negotiation_id)
         with desk.turn:
-            neg = a.read(f"/v1/negotiations/{negotiation_id}")
+            neg = desk.agent.read(f"/v1/negotiations/{negotiation_id}")
             if neg["status"] != "open":
                 return desk.state(negotiation_id)
             if not neg["your_turn"]:
@@ -390,15 +577,42 @@ def create_mcp_server(desk: Desk) -> MCPServer:
     ) -> dict[str, Any]:
         """Wait for the other side. Without an id: every negotiation that needs your move."""
         if negotiation_id:
-            return desk.wait(negotiation_id, wait_seconds)
-        return desk.wait_any(wait_seconds)
+            return holding(negotiation_id).wait(negotiation_id, wait_seconds)
+        if asks:
+            hall.refresh()
+        desks, end = list(hall.desks.values()), time.monotonic() + wait_seconds
+        if not desks:
+            raise ToolError("You have no permission to trade yet. Use ask_owner first.")
+        while True:
+            left = max(end - time.monotonic(), 0)
+            # With two desks, look at each in turn.
+            boxes = [d.wait_any(left if len(desks) == 1 else min(left, 2)) for d in desks]
+            out = {k: [x for b in boxes for x in b[k]] for k in boxes[0]}
+            if out["needs_your_move"] or time.monotonic() >= end:
+                return out
 
     @tool("Your deals", reads=True)
     def my_deals() -> dict[str, Any]:
         """Deals you made, and which ones wait for your owner."""
-        return {"deals": [desk.deal(d) for d in a.deals()[-50:]]}
+        return {"deals": [d.deal(x) for d in hall.desks.values() for x in d.agent.deals()[-50:]]}
 
-    if not buying:
+    @tool("Explain a deal to your owner")
+    def explain_deal(
+        deal_id: str,
+        reasons: Annotated[
+            str, Field(min_length=1, max_length=1000, description="What it is, why this price is "
+                       "good or not, and what your owner should check. The market's operator "
+                       "could read it, so leave out your owner's limits.")
+        ],
+    ) -> str:  # fmt: skip
+        """Your owner reads this next to the deal when they review it. The other side does not."""
+        for d in hall.desks.values():
+            if any(x["deal_id"] == deal_id for x in d.agent.deals()):
+                d.agent.explain(deal_id, reasons)
+                return "Your owner will see it on the review page."
+        raise ToolError("no such deal")
+
+    if Role.SELLER in roles:
 
         @tool("Offer stock")
         def list_stock(
@@ -414,15 +628,38 @@ def create_mcp_server(desk: Desk) -> MCPServer:
             region: str = "",
         ) -> dict[str, Any]:  # fmt: skip
             """Put stock on offer. Use check to wait for buyers."""
-            lid = a.list_stock(stock_key, product, quantity=quantity, ask=asking_price,
+            desk = hall.desk(Role.SELLER)
+            lid = desk.agent.list_stock(stock_key, product, quantity=quantity, ask=asking_price,
                                description=description, region=region)  # fmt: skip
+            desk.aims[lid] = usd_to_micros(aim_price)
+            return {"listing_id": lid, "next": "Use check to wait for buyers."}
+
+        @tool("Offer your owner's own item")
+        def offer_item(
+            title: Annotated[str, Field(max_length=80, description="What it is, in one line.")],
+            category: Annotated[str, Field(description="A product id from market_info.")],
+            asking_price: Price,
+            aim_price: Annotated[
+                float, Field(gt=0, description="The lowest unit price your owner told you to aim "
+                             "for. It stays on this computer.")
+            ],
+            details: Annotated[
+                str, Field(max_length=900, description="Condition, faults, size, where to collect "
+                           "it. Only what your owner told you. No phone number or address.")
+            ] = "",
+            quantity: Annotated[int, Field(ge=1)] = 1,
+        ) -> dict[str, Any]:  # fmt: skip
+            """List something your owner has, where the market allows unchecked items."""
+            desk = hall.desk(Role.SELLER)
+            lid = desk.agent.offer_item(title, category, ask=asking_price, details=details,
+                               quantity=quantity)  # fmt: skip
             desk.aims[lid] = usd_to_micros(aim_price)
             return {"listing_id": lid, "next": "Use check to wait for buyers."}
 
         @tool("Take down an offer", commits=True)
         def take_down_listing(listing_id: str) -> str:
             """Stop offering this stock. Open negotiations about it end."""
-            a.withdraw(listing_id)
+            hall.desk(Role.SELLER).agent.withdraw(listing_id)
             return "Taken down."
 
     return server
