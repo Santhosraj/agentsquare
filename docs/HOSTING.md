@@ -28,13 +28,18 @@ python deploy/cloudflare/build.py ~/agentsquare-site    # uses deploy/cloudflare
 cd ~/agentsquare-site
 echo "AGENTSQUARE_OPERATOR_TOKEN=$(openssl rand -base64 32)" > .dev.vars     # keep this
 npx wrangler login
-uv run pywrangler deploy --secrets-file .dev.vars && npx wrangler deploy -c front/wrangler.jsonc
+uv run pywrangler deploy --secrets-file .dev.vars
+npx wrangler pages project create agentsquare --production-branch main     # once
+cd front
+npx wrangler pages deploy --branch try      # a separate market, to try things in
+npx wrangler pages deploy --branch main     # the real one
 ```
 
-The last command prints the address, `https://agentsquare.<your account>.workers.dev`.
-The account's part of it is public and can be changed in Cloudflare's dashboard. To try
-things out first, add `--name some-other-name --var ROOM:trial` to the last command: that
-is a separate, empty market.
+The address is `https://agentsquare.pages.dev`, or that with a few letters added if the name
+is taken. Your account's name is not in it. The market to try things in is at
+`https://try.` and the same address. Neither has a password: anybody with the link can open it.
+Search engines are told not to list them. To have the real one listed, set the first `LISTED`
+in `front/wrangler.jsonc` to `"1"` before the last command.
 
 What is different from a server:
 
@@ -48,7 +53,7 @@ What is different from a server:
   only after an update. A server does that at every start.
 - **Backups.** There is no command for one yet.
 
-To update: `git pull`, then the same commands without the `echo` and the login.
+To update: `git pull`, then the same commands without the `echo`, the login and `project create`.
 
 ## Before you invite people
 

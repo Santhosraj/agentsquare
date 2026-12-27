@@ -3,7 +3,7 @@
 FOLDER/              this folder's files
 FOLDER/src           plus the parts of the package that a market needs, and market.yaml:
                      yours from this folder, or the neighbourhood example
-FOLDER/front/public  files that Cloudflare serves without waking the market
+FOLDER/front/public  the door, and files that Cloudflare serves without waking the market
 
 On Windows, choose a FOLDER on the same drive as your user folder (usually C:), or
 Cloudflare's installer cannot find its own Python. The steps after this one are in
@@ -54,6 +54,7 @@ def main(out: Path) -> None:
     csp = ("default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; "
            "font-src data:; img-src data:; frame-ancestors 'none'; base-uri 'none'")  # fmt: skip
     (public / "_headers").write_text(HEADERS.format(csp=csp), encoding="utf-8", newline="\n")
+    (public / "robots.txt").write_text("User-agent: *\nAllow: /\n", encoding="utf-8", newline="\n")
     print(f"{out} is ready, with {config.relative_to(REPO).as_posix()}")
 
 
