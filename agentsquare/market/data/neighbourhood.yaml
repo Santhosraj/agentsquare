@@ -10,6 +10,7 @@ registration: open          # anyone may join; use "operator" to let people in y
 listings: open              # members list their own things, on their word
 payment: outside            # people pay each other at handover
 contact: ""                 # how members reach you, for example an email address
+samples: false              # true: nine labelled things that do not exist, to practise on
 rules: >-
   No weapons, drugs, medicines, animals or stolen goods, and nothing that is
   illegal to sell where you live.

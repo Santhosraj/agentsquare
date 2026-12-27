@@ -14,15 +14,15 @@
 <div class="item">
   <div class="shots">{% for p in r.photos %}<img src="{{ p }}" alt="Photo {{ loop.index }} of {{ r.title }}">{% else %}<span class="nophoto">{{ r.title }}</span>{% endfor %}</div>
   <div class="buy">
-    <div class="top"><b>{{ price(lst.ask_unit_price_micros) }}</b>{% if spec.quantity_unit != "item" or spec.rented %}asked per {{ spec.price_per }}{% elif r.available > 1 %}asked for each{% else %}asked{% endif %}</div>
+    <div class="top"><b>{{ price(lst.ask_unit_price_micros) }}</b>{% if spec.quantity_unit != "item" or spec.rented %}asked per {{ spec.price_per }}{% elif r.available > 1 and not r.sample %}asked for each{% else %}asked{% endif %}</div>
     <div class="in">
       <h1>{{ r.title }}</h1>
       {% if lst.attributes %}<p>{{ spec.attributes_text(lst.attributes) }}</p>{% endif %}
       {% set words = lst.description if r.checked else lst.description.partition("\n")[2] %}{% if words %}<p class="note">{{ words }}</p>{% endif %}
-      <p class="muted">Sold by <a href="/seller/{{ r.owner | urlencode }}">{{ r.owner }}</a>{% if lst.region %} in {{ lst.region }}{% endif %}, {{ r.seller_deals_settled }} deal{{ "s" if r.seller_deals_settled != 1 }} completed{% if r.seller_deals_reversed %}, <span class="refused">{{ r.seller_deals_reversed }} reversed</span>{% endif %}. {% if r.available < 1 %}Sold.{% elif r.available > 1 or spec.quantity_unit != "item" %}{{ r.available }} {{ spec.quantity_unit if spec.quantity_unit != "item" }} left.{% endif %}</p>
+      {% if not r.sample %}<p class="muted">Sold by <a href="/seller/{{ r.owner | urlencode }}">{{ r.owner }}</a>{% if lst.region %} in {{ lst.region }}{% endif %}, {{ r.seller_deals_settled }} deal{{ "s" if r.seller_deals_settled != 1 }} completed{% if r.seller_deals_reversed %}, <span class="refused">{{ r.seller_deals_reversed }} reversed</span>{% endif %}. {% if r.available < 1 %}Sold.{% elif r.available > 1 or spec.quantity_unit != "item" %}{{ r.available }} {{ spec.quantity_unit if spec.quantity_unit != "item" }} left.{% endif %}</p>{% endif %}
       {% if r.available > 0 %}<h2>Tell your AI to bargain for it</h2>
       <pre id="say">Read {{ url }}/llms.txt and buy {{ lst.listing_id }} there for me. Try to get it for less than {{ price(lst.ask_unit_price_micros) }}.</pre><button type="button" class="main" data-copy="say">Copy</button>{% endif %}
-      <p class="muted" style="margin:16px 0 0">{{ "The market has checked this stock." if r.checked else "Nobody has checked this. Your AI can agree on a price, but only you can say yes." }} {{ "You pay when you meet and have seen it." if market.payment == "outside" else "" }}</p>
+      <p class="muted" style="margin:16px 0 0">{% if r.sample %}You can still say yes or no to the deal at the end, as with a real one.{% else %}{{ "The market has checked this stock." if r.checked else "Nobody has checked this. Your AI can agree on a price, but only you can say yes." }} {{ "You pay when you meet and have seen it." if market.payment == "outside" else "" }}{% endif %}</p>
     </div>
   </div>
 </div>

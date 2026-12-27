@@ -93,6 +93,8 @@ class MarketConfig(_Strict):
     attribute_units: dict[str, str] = Field(default_factory=dict)
     products: list[ProductCfg] = Field(min_length=1)
     stock: list[StockCfg] = Field(default_factory=list)
+    # A few labelled things that do not exist, for people to practise on (samples.py).
+    samples: bool = False
 
     @model_validator(mode="after")
     def _references_resolve(self) -> MarketConfig:
@@ -103,6 +105,8 @@ class MarketConfig(_Strict):
         unknown = {s.product for s in self.stock} - set(ids)
         if unknown:
             raise ValueError(f"stock refers to unknown products: {sorted(unknown)}")
+        if self.samples and (self.listings, self.payment) != ("open", "outside"):
+            raise ValueError("samples need `listings: open` and `payment: outside`")
         return self
 
     @classmethod

@@ -116,6 +116,12 @@ class MarketService:
         with self.lock:
             self.db.close()
 
+    def reload(self) -> None:
+        """The journal in the database is another one now (backup.py)."""
+        with self.lock:
+            self._rebuild(self.at_once)
+            self._configure()
+
     # ---------------------------------------------------------------- journal
 
     def _rebuild(self, at_once: int | None = None) -> None:

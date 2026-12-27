@@ -7,7 +7,8 @@
   "workers_dev": false,
   "preview_urls": false,
   "rules": [
-    {"type": "Data", "globs": ["market.yaml", "agentsquare/market/templates/*", "agentsquare/market/static/*"], "fallthrough": true}
+    {"type": "Data", "globs": ["market.yaml", "agentsquare/market/templates/*", "agentsquare/market/static/*",
+                                "agentsquare/market/data/samples/*.jpg"], "fallthrough": true}
   ],
   "durable_objects": {"bindings": [{"name": "MARKET", "class_name": "Market"}]},
   "exports": {"Market": {"type": "durable-object", "storage": "sqlite"}},

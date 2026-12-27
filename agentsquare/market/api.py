@@ -55,10 +55,13 @@ from ..exchange.protocol import (
     usd_to_micros,
 )
 from ..exchange.reasons import Reason
+from .backup import TABLES, BackupError, Vault
 from .config import StockCfg
 from .explain import WHY, checks, why
 from .notes import ContactNote, Explanation, Notes, Report
 from .photos import MAX_BYTES, Album, Photo
+from .samples import OWNER as SAMPLE_OWNER
+from .samples import Samples
 from .service import MarketService
 from .talk import Say, Talk
 from .wanted import Answer, Board, Unwanted, Wanted
@@ -71,7 +74,7 @@ COOKIE = "agentsquare_operator"
 SIGNED_IN = timedelta(hours=12)
 # Names that a member could use to pass for the market itself.
 RESERVED = {"operator", "exchange", "market", "admin", "administrator", "support", "agentsquare",
-            "moderator", "system"}  # fmt: skip
+            "moderator", "system", "samples", "sample"}  # fmt: skip
 # Pages quote strangers, and a member's key is one script away from them. So only
 # our own script files run, and nothing loads from anywhere else.
 CSP = (
@@ -120,6 +123,17 @@ class BanBody(_Body):
 class HaltBody(_Body):
     halted: bool
     why: str = Field(default="", max_length=500)
+
+
+class RowsBody(_Body):
+    rows: list[list[Any]] = Field(max_length=1000)
+    first: bool
+
+
+class RestoreBody(_Body):
+    code: str
+    entries: int = Field(ge=1)
+    head: str
 
 
 class Sessions:
@@ -183,6 +197,8 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
 
     notes, board, album, talk = Notes(service), Board(service), Album(service), Talk(service)
     sessions = Sessions(service, operator_token)
+    samples, vault = Samples(service, notes, album, talk), Vault(service)
+    samples.tend()
 
     def forget() -> None:
         """Delete what is past its time. Once an hour is enough."""
@@ -195,6 +211,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
                 await run_in_threadpool(forget)
             await asyncio.sleep(2)
             await run_in_threadpool(service.tick)
+            await run_in_threadpool(samples.tend)
 
     @contextlib.asynccontextmanager
     async def lifespan(_: FastAPI):
@@ -203,7 +220,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
         task.cancel()
 
     app = FastAPI(title="AgentSquare market", version="1", lifespan=lifespan)
-    app.state.forget = forget  # for hosts with a timer of their own
+    app.state.forget, app.state.tend = forget, samples.tend  # for hosts with their own timer
     ex = lambda: service.exchange  # noqa: E731  (it is replaced if the journal is replayed)
 
     @app.middleware("http")
@@ -212,7 +229,8 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
             size = request.headers.get("content-length", "")
             if not size.isdigit():
                 return JSONResponse({"detail": "content-length required"}, 411)
-            most = MAX_BYTES * 3 // 2 if request.url.path == "/v1/photos" else MAX_BODY
+            big = request.url.path.startswith(("/v1/photos", "/v1/operator/restore/"))
+            most = MAX_BYTES * 3 // 2 if big else MAX_BODY
             if int(size) > most:
                 return JSONResponse({"detail": "body too large"}, 413)
         res = await call_next(request)
@@ -267,6 +285,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
             "title": title(lst),
             "photos": album.of(lst.listing_id),
             "owner": ex().registry.agents[lst.sender].principal_id,
+            "sample": ex().registry.agents[lst.sender].principal_id == SAMPLE_OWNER,
             "seller_deals_settled": card.deals_settled,
             "seller_deals_reversed": card.deals_reversed,
         }
@@ -280,7 +299,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
 
     @app.get("/v1/listings")
     def listings(product_id: str = "", q: str = "", max_micros: int = 0) -> list[dict[str, Any]]:
-        """Cheapest first. With `q`, first those with the most of its words."""
+        """Cheapest first, samples last. With `q`, first those with the most of its words."""
         with service.lock:
             rows = [
                 listing_json(lst)
@@ -290,7 +309,8 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
             ]
             hits = {id(r): found(r, q) for r in rows}
         rows = [r for r in rows if r["available"] > 0 and (not q.strip() or hits[id(r)])]
-        return sorted(rows, key=lambda r: (-hits[id(r)], r["listing"]["ask_unit_price_micros"]))
+        return sorted(rows, key=lambda r: (r["sample"], -hits[id(r)],
+                                           r["listing"]["ask_unit_price_micros"]))  # fmt: skip
 
     @app.get("/v1/wanted")
     def wanted(product_id: str = "") -> list[dict[str, Any]]:
@@ -353,11 +373,15 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
 
     @app.post("/v1/messages")
     def message(msg: Envelope):
-        return signed("message", msg)
+        out = signed("message", msg)
+        samples.tend()  # a sample answers at once
+        return out
 
     @app.post("/v1/confirmations")
     def confirm(msg: Confirmation):
-        return signed("confirm", msg)
+        out = signed("confirm", msg)
+        samples.tend()
+        return out
 
     @app.post("/v1/disputes")
     def dispute(msg: Dispute):
@@ -393,7 +417,10 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
     @app.post("/v1/talk")
     def say(msg: Say):
         private(msg, False)
-        return talk.say(msg)
+        out = talk.say(msg)
+        if out["ok"]:
+            samples.heard(msg.negotiation_id)
+        return out
 
     @app.post("/v1/photos")
     def add_photo(msg: Photo):
@@ -707,6 +734,35 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
             return {"head": log.head, "total": len(log),
                     "entries": [e.__dict__ for e in rows]}  # fmt: skip
 
+    @app.get("/v1/operator/backup", dependencies=op)
+    def backup() -> dict[str, Any]:
+        return vault.about()
+
+    def known(table: str) -> str:
+        if table not in TABLES:
+            raise HTTPException(404, "no such table")
+        return table
+
+    @app.get("/v1/operator/backup/{table}", dependencies=op)
+    def backup_rows(table: str, after: int = 0) -> list[list[Any]]:
+        return vault.rows(known(table), after)
+
+    @app.post("/v1/operator/restore/{table}", dependencies=op)
+    def restore_rows(table: str, b: RowsBody) -> dict[str, Any]:
+        try:
+            vault.put(known(table), b.rows, first=b.first)
+        except (BackupError, ValueError) as exc:
+            raise HTTPException(422, str(exc)) from None
+        return {"ok": True}
+
+    @app.post("/v1/operator/restore", dependencies=op)
+    def restore(b: RestoreBody) -> dict[str, Any]:
+        try:
+            vault.finish(b.code, b.entries, b.head)
+        except BackupError as exc:
+            raise HTTPException(409, str(exc)) from None
+        return {"ok": True}
+
     # ----------------------------------------------------------------- pages
 
     env = Environment(loader=FileSystemLoader(TEMPLATES), autoescape=select_autoescape())
@@ -722,6 +778,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
     def on_sale() -> list[tuple[Listing, dict[str, Any]]]:
         """Newest first."""
         rows = [(lst, listing_json(lst)) for lst in reversed(ex().listings.values())]
+        rows.sort(key=lambda r: r[1]["sample"])  # after what people really sell
         return [r for r in rows if r[1]["available"] > 0]
 
     def site(request: Request) -> str:
@@ -749,6 +806,7 @@ def create_market_app(service: MarketService, operator_token: str) -> FastAPI:
                 rows = sorted((r for r in rows if hits[id(r)]), key=lambda r: -hits[id(r)])
             if sort in ("low", "high"):
                 rows.sort(key=lambda r: r[0].ask_unit_price_micros, reverse=sort == "high")
+                rows.sort(key=lambda r: r[1]["sample"])
             ads = board.rows(category) if not q else []
 
             def here(**new: str) -> str:

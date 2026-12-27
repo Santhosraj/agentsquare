@@ -100,11 +100,19 @@ class Album:
             ).fetchone()
             if here >= PER_LISTING or theirs >= PER_OWNER or in_all >= IN_ALL:
                 return _no(Reason.OVER_MARKET_LIMIT)
-            self.db.execute(
-                "INSERT OR IGNORE INTO photos VALUES (?,?,?,?,?)",
-                (pid, p.listing_id, owner, data, self.service.wall().isoformat()),
-            )
+            self._keep(pid, p.listing_id, owner, data)
             return {"ok": True, "reasons": [], "photo": url(pid)}
+
+    def put(self, listing_id: str, owner: str, data: bytes) -> None:
+        """The market's own photo of a sample."""
+        self._keep(hashlib.sha256(data).hexdigest()[:32], listing_id, owner, data)
+
+    def _keep(self, pid: str, listing_id: str, owner: str, data: bytes) -> None:
+        with self.service.lock:
+            self.db.execute(
+                "INSERT OR IGNORE INTO photos (id, listing_id, owner, data, at) VALUES (?,?,?,?,?)",
+                (pid, listing_id, owner, data, self.service.wall().isoformat()),
+            )
 
     def of(self, listing_id: str) -> list[str]:
         with self.service.lock:

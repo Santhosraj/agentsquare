@@ -51,12 +51,15 @@ What is different from a server:
 - **Checks at the start.** Cloudflare stops a quiet market and starts it again on the next
   visit. So it starts from a saved state, and checks its whole record against the hashes
   only after an update. A server does that at every start.
-- **Backups.** There is no command for one yet.
+- **Updates.** Make a backup first (see below): nobody else has a copy.
 
 To update: `git pull`, then the same commands without the `echo`, the login and `project create`.
 
 ## Before you invite people
 
+- **Give them something to try.** `samples: true` in `market.yaml` puts up nine things
+  that do not exist and say so. The market itself bargains for them. Real things are
+  always shown first. `samples: false` takes them down.
 - **Set `contact` in `market.yaml`.** It is on every page. People need to reach you when
   a deal goes wrong or a listing should not be there.
 - **Read `rules` in `market.yaml`** and make them fit the law where you live. Running a
@@ -80,13 +83,32 @@ at what they show: that is the operator's job, at `/operator`.
 
 The operator can read all of it, signed limits included. Say so to your members.
 
-On a server, back it up while it runs:
+## Backups
+
+One command copies a running market, on a server or on Cloudflare, to the computer you
+type it on. It also replays the copy, so you know that it can be read.
 
 ```bash
-docker compose exec market python -c "import sqlite3; sqlite3.connect('/data/market.db').execute('VACUUM INTO \'/data/backup.db\'')"
-docker compose cp market:/data/backup.db "backup-$(date +%F).db"
-docker compose exec market rm /data/backup.db
+pip install "agentsquare @ git+https://github.com/Santhosraj/agentsquare"
+export AGENTSQUARE_URL=https://market.example.org
+agentsquare operator backup --token-file .dev.vars     # or .env, or a file with only the token
 ```
+
+It makes a new file, like `agentsquare-2026-12-27-181500.db`. **Keep it private:** contact
+details and messages are in it. Your computer needs the same version of AgentSquare as the
+market.
+
+To put it back, start a new, empty market and fill it before anybody joins:
+
+```bash
+agentsquare operator restore agentsquare-2026-12-27-181500.db --token-file .dev.vars
+```
+
+The file is a normal market database, so `agentsquare market serve --db FILE` opens it,
+too. That is also how you move from Cloudflare to a server, or back: owners keep their
+keys, and their deals go on.
+
+## Updates
 
 To update a server: `git pull && docker compose up -d --build`. The market replays its record when
 it starts, and refuses to run if the record was changed.

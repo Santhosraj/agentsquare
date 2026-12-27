@@ -231,12 +231,21 @@ def mcp(
 # ---------------------------------------------------------------- the operator
 
 
-def _operate(url: str, path: str, body: dict[str, Any]) -> None:
+def _token(file: Path | None = None) -> str:
     token = os.environ.get("AGENTSQUARE_OPERATOR_TOKEN", "")
-    if not token and Path("operator.token").exists():
-        token = Path("operator.token").read_text().strip()
+    if file or (not token and Path("operator.token").exists()):
+        text = (file or Path("operator.token")).read_text(encoding="utf-8").strip()
+        # Also from a file of settings, like Cloudflare's .dev.vars.
+        lines = (line.partition("=") for line in text.splitlines())
+        named = [v for k, _, v in lines if k.strip() == "AGENTSQUARE_OPERATOR_TOKEN"]
+        token = named[0].strip().strip("\"'") if named else text
     if not token:
         raise fail("set AGENTSQUARE_OPERATOR_TOKEN, or run this where operator.token is")
+    return token
+
+
+def _operate(url: str, path: str, body: dict[str, Any]) -> None:
+    token = _token()
     try:
         r = httpx.post(
             f"{url.rstrip('/')}/v1/operator/{path}",
@@ -316,6 +325,46 @@ def op_halt(why: str = typer.Option(""), url: str = Url) -> None:
 def op_resume(why: str = typer.Option(""), url: str = Url) -> None:
     """Allow deals again."""
     _operate(url, "halt", {"halted": False, "why": why})
+
+
+TokenFile = typer.Option(None, exists=True, dir_okay=False, help="where the operator token is")
+
+
+@operator_app.command("backup")
+def op_backup(
+    file: Path = typer.Argument(None, help="default: a new file here, named after the time"),
+    url: str = Url,
+    token_file: Path = TokenFile,
+) -> None:
+    """Copy the whole market into a file, and check the copy. The market stays open."""
+    from .backup import BackupError, Remote, fetch
+
+    file = file or Path(time.strftime("agentsquare-%Y-%m-%d-%H%M%S.db"))
+    if file.exists():
+        raise fail(f"{file} already exists")
+    try:
+        done = fetch(Remote(url, _token(token_file)), file, lambda s: console.print(f"  {s}"))
+    except (BackupError, OSError) as exc:
+        raise fail(str(exc)) from None
+    console.print(f"Saved and checked: {escape(str(file.resolve()))}", highlight=False)
+    console.print(f"{done['entries']} entries, {done['photos']} photos, up to {done['head'][:12]}.")
+    console.print("Keep it private: contact details and messages are in it.")
+
+
+@operator_app.command("restore")
+def op_restore(
+    file: Path = typer.Argument(..., exists=True, dir_okay=False, help="a backup, or a market.db"),
+    url: str = Url,
+    token_file: Path = TokenFile,
+) -> None:
+    """Fill a running market that nobody has joined yet with a backup."""
+    from .backup import BackupError, Remote, send
+
+    try:
+        done = send(Remote(url, _token(token_file)), file, lambda s: console.print(f"  {s}"))
+    except (BackupError, OSError) as exc:
+        raise fail(str(exc)) from None
+    console.print(f"Restored: {done['entries']} entries, up to {done['head'][:12]}.")
 
 
 # ------------------------------------------------------------- people and agents

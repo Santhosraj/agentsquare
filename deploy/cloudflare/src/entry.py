@@ -37,6 +37,7 @@ class Market(DurableObject):
             return Response("The market is reading its record. Try again in a few seconds.",
                             status=503, headers={"retry-after": "3"})  # fmt: skip
         self.service.tick()
+        self.web.state.tend()
         return await asgi.fetch(self.app, request, self.env)
 
     async def ring_in(self, seconds: int) -> None:
@@ -48,6 +49,7 @@ class Market(DurableObject):
         await self.ring_in(HOUR if ready else 1)
         if ready:
             self.service.tick()
+            self.web.state.tend()
             self.web.state.forget()
 
 

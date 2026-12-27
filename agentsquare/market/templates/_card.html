@@ -5,6 +5,6 @@
 <li><a class="card" href="/item/{{ lst.listing_id }}">
   <span class="pic">{{ picture(r) }}<b class="ask">{{ price(lst.ask_unit_price_micros) }}</b></span>
   <span class="name">{{ r.title }}{% if lst.attributes %}, {{ spec.attributes_text(lst.attributes) }}{% endif %}</span>
-  <span class="muted">{{ r.owner }}{% if lst.region %}, {{ lst.region }}{% endif %}{% if spec.quantity_unit != "item" or spec.rented %} · per {{ spec.price_per }}{% elif r.available > 1 %} · {{ r.available }} left{% endif %}</span>
+  <span class="muted">{{ r.owner }}{% if lst.region %}, {{ lst.region }}{% endif %}{% if spec.quantity_unit != "item" or spec.rented %} · per {{ spec.price_per }}{% elif r.available > 1 and not r.sample %} · {{ r.available }} left{% endif %}</span>
 </a></li>
 {% endmacro %}

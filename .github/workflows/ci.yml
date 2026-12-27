@@ -35,7 +35,7 @@ jobs:
       # No model, GPU or network needed.
       - run: pytest -q
       # The same market the way it runs on Cloudflare: small memory, saved states.
-      - run: pytest -q --compact tests/test_market.py tests/test_neighbourhood.py tests/test_shop.py
+      - run: pytest -q --compact tests/test_market.py tests/test_neighbourhood.py tests/test_shop.py tests/test_samples_and_backup.py
         if: matrix.python == '3.13'
       - run: python deploy/cloudflare/build.py
       - run: agentsquare demo

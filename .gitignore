@@ -12,3 +12,6 @@ seats/
 market.yaml
 market.db*
 operator.token
+
+# backups: contact details are in them
+agentsquare-*.db

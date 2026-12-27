@@ -39,11 +39,15 @@ def main(out: Path) -> None:
             shutil.copy(HERE / name, out / name)
     code, public = out / "src" / "agentsquare", out / "front" / "public"
     skip = shutil.ignore_patterns("__pycache__", "cli.py", "mcp_server.py", "demo.py",
-                                  "simulation.py", "watch.py", "trace.py", "data")  # fmt: skip
+                                  "simulation.py", "watch.py", "trace.py", "*.yaml", "*.json", "*.md")  # fmt: skip
     code.mkdir()
     shutil.copy(PACKAGE / "__init__.py", code)
     for part in ("exchange", "market"):
         shutil.copytree(PACKAGE / part, code / part, ignore=skip)
+
+    (code / "agents").mkdir()
+    for name in ("__init__.py", "base.py", "haggler.py"):  # the samples bargain with these
+        shutil.copy(PACKAGE / "agents" / name, code / "agents")
 
     own = HERE / "market.yaml"
     config = own if own.exists() else PACKAGE / "market" / "data" / "neighbourhood.yaml"
